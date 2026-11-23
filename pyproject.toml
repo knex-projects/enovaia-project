@@ -1,0 +1,41 @@
+[project]
+name = "energisa-obf"
+version = "0.1.0"
+description = "Classificação de OBFs em decisões judiciais"
+authors = [
+    { name = "Tarcisio-Fontes", email = "tarcisiofreitasfontes@gmail.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.165.0",
+    "instructor>=1.17.0",
+    "openai>=3.3.0",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.1",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "pypdfium2>=5.15.2",
+    "rapidfuzz>=3.14.6",
+    "sqlalchemy>=2.1.9",
+    "uvicorn>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
