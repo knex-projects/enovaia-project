@@ -1,0 +1,14 @@
+# Segredos
+.env
+
+# Decisões e planilhas: confidenciais, nunca entram no Git
+data/**/*.xlsx
+data/**/*.pdf
+data/raw/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
