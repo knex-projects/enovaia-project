@@ -172,7 +172,7 @@ def _row(label: str, model_value: str, final_value: str) -> str:
     return f"{label:<{LABEL_WIDTH}}{model_value:>{COLUMN_WIDTH}}{final_value:>{COLUMN_WIDTH}}"
 
 
-def _less_frequent(metrics: dict) -> str:
+def _less_frequent_found(metrics: dict) -> str:
     return f"{metrics['less_frequent_found']} de {metrics['less_frequent_gold']}"
 
 
@@ -187,7 +187,7 @@ def format_summary(report: dict, report_path: Path) -> str:
         "",
         _row("", "Modelo", "Final"),
         *(_row(label, show(model[key]), show(final[key])) for label, key, show in METRIC_ROWS),
-        _row("Menos frequentes", _less_frequent(model), _less_frequent(final)),
+        _row("Menos frequentes", _less_frequent_found(model), _less_frequent_found(final)),
         "",
         f"Tokens: {tokens['input_tokens']} de entrada ({tokens['cached_input_tokens']} em cache), "
         f"{tokens['output_tokens']} de saída",
