@@ -6,9 +6,23 @@ from openai import OpenAI
 from enovaia.config import Settings
 from enovaia.generation.answer import ModelAnswer
 
+TOKENS_PER_PRICE = 1_000_000
+
 
 class GenerationError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Price:
+    input: float
+    cached_input: float
+    output: float
+
+
+PRICES_PER_MILLION_TOKENS = {
+    "gpt-6-luna": Price(input=0.10, cached_input=0.01, output=0.50),
+}
 
 
 @dataclass(frozen=True)
@@ -17,6 +31,19 @@ class Usage:
     input_tokens: int
     cached_input_tokens: int
     output_tokens: int
+
+
+def cost_in_dollars(usage: Usage) -> float | None:
+    price = PRICES_PER_MILLION_TOKENS.get(usage.model)
+    if price is None:
+        return None
+    fresh_input_tokens = usage.input_tokens - usage.cached_input_tokens
+    total = (
+        fresh_input_tokens * price.input
+        + usage.cached_input_tokens * price.cached_input
+        + usage.output_tokens * price.output
+    )
+    return total / TOKENS_PER_PRICE
 
 
 class LlmClient:
