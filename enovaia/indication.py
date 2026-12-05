@@ -16,6 +16,7 @@ PAIR_JUSTIFICATION = (
 )
 HIGH_BAND_VOTES = 4
 MEDIUM_BAND_VOTES = 2
+SUGGESTION_VOTES = 3
 
 
 class Band(StrEnum):
@@ -44,8 +45,19 @@ class Indication:
 
 
 @dataclass(frozen=True)
+class Suggestion:
+    code: str
+    description: str
+    votes: int
+
+
+@dataclass(frozen=True)
 class CheckedAnswer:
     indications: tuple[Indication, ...]
+    suggestions_to_check: tuple[Suggestion, ...]
+    orders: tuple[str, ...]
+    abstained: bool
+    abstention_reason: str | None
     unknown_codes: tuple[str, ...]
 
 
@@ -109,12 +121,30 @@ def _with_pairs(
     return completed
 
 
+def _suggestions(
+    indications: Sequence[Indication], catalog: Mapping[str, CatalogEntry], votes: Counter[str]
+) -> list[Suggestion]:
+    indicated = {indication.code for indication in indications}
+    left_out = [
+        code
+        for code, count in votes.items()
+        if count >= SUGGESTION_VOTES and code not in indicated and code in catalog
+    ]
+    return [
+        Suggestion(code, catalog[code].description, votes[code])
+        for code in sorted(left_out, key=lambda code: (-votes[code], code))
+    ]
+
+
 def check_answer(
     answer: ModelAnswer,
     ruling: str,
     precedents: Sequence[Case],
     catalog: Mapping[str, CatalogEntry],
 ) -> CheckedAnswer:
+    orders = tuple(answer.orders)
+    if answer.abstained:
+        return CheckedAnswer((), (), orders, True, answer.abstention_reason, ())
     cleaned_ruling = _normalized(clean(ruling, catalog))
     votes = Counter(code for precedent in precedents for code in precedent.obfs)
     indications: dict[str, Indication] = {}
@@ -129,4 +159,11 @@ def check_answer(
         _with_pairs(indications, catalog, votes),
         key=lambda indication: BAND_ORDER.index(indication.band),
     )
-    return CheckedAnswer(tuple(by_band), tuple(unknown_codes))
+    return CheckedAnswer(
+        indications=tuple(by_band),
+        suggestions_to_check=tuple(_suggestions(by_band, catalog, votes)),
+        orders=orders,
+        abstained=False,
+        abstention_reason=None,
+        unknown_codes=tuple(unknown_codes),
+    )

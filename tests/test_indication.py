@@ -178,3 +178,44 @@ def test_lowest_band_comes_first() -> None:
     checked = check(answer, precedents)
 
     assert codes(checked) == ["800", "692", "700"]
+
+
+def test_obfs_left_out_with_three_or_more_votes_become_suggestions_to_check() -> None:
+    precedents = make_precedents(
+        {"700", "692"}, {"700", "692"}, {"700", "692", "617"}, {"700", "617"}, set()
+    )
+
+    checked = check(make_answer(("800", "pague valor")), precedents)
+
+    assert codes(checked) == ["800"]
+    assert [(s.code, s.description, s.votes) for s in checked.suggestions_to_check] == [
+        ("700", "Descrição da 700", 4),
+        ("692", "Descrição da 692", 3),
+    ]
+
+
+def test_code_already_indicated_or_completed_by_a_pair_is_not_suggested() -> None:
+    precedents = make_precedents(*[{"208", "209"}] * 4, set())
+
+    checked = check(make_answer(("208", "religue a energia")), precedents)
+
+    assert checked.suggestions_to_check == ()
+
+
+def test_abstention_keeps_the_reason_without_indications_or_suggestions() -> None:
+    answer = make_answer(("700", "exclua o nome"), abstained=True)
+
+    checked = check(answer, precedents_with("692", 5))
+
+    assert checked.abstained
+    assert checked.abstention_reason == "Não é um dispositivo"
+    assert checked.indications == ()
+    assert checked.suggestions_to_check == ()
+
+
+def test_answer_without_abstention_keeps_the_orders_from_the_model() -> None:
+    checked = check(make_answer(("700", "exclua o nome")))
+
+    assert not checked.abstained
+    assert checked.abstention_reason is None
+    assert checked.orders == ("Religar a energia",)
