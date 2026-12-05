@@ -1,11 +1,23 @@
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
+import psycopg
 import pytest
 from openpyxl import Workbook
 
+from enovaia.config import get_settings
+
 DataFiles = tuple[Path, Path]
+
+
+@pytest.fixture
+def connection() -> Iterator[psycopg.Connection]:
+    with psycopg.connect(get_settings().database_url) as connection:
+        connection.execute("CREATE SCHEMA isolated_test")
+        connection.execute("SET LOCAL search_path TO isolated_test")
+        yield connection
+        connection.rollback()
 
 
 @pytest.fixture
