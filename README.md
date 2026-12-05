@@ -29,6 +29,16 @@ Planilhas e decisões são confidenciais. Ficam na pasta `data/`, que não entra
 
 Os testes automáticos não usam esses arquivos.
 
+### LLM
+
+A geração chama o LLM pela API de respostas da OpenAI. A configuração vem do `.env`:
+
+- `LLM_MODEL`: o modelo, `gpt-6-luna` por padrão;
+- `LLM_API_KEY`: a chave da API;
+- `LLM_BASE_URL`: o endereço, só quando não for o da OpenAI, como uma implantação no Azure.
+
+Os testes automáticos não chamam o LLM.
+
 ## Como contribuir
 
 - Uma branch por card, criada a partir da `develop`, com prefixo do tipo: `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.
