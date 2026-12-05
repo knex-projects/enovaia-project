@@ -20,6 +20,7 @@ INSERT_CASE = """
 INSERT_CASE_OBF = "INSERT INTO case_obf (case_id, obf_code) VALUES (%s, %s)"
 INSERT_VERSION = "INSERT INTO base_version (reason, author) VALUES (%s, %s) RETURNING id"
 INSERT_CHANGE = "INSERT INTO base_change (version_id, case_id, action) VALUES (%s, %s, %s)"
+INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_ACTIVE_CASES = """
     SELECT
         active_cases.id,
@@ -97,6 +98,10 @@ def save_version(
         (version_id, case_id, "remove") for case_id in removed
     ]
     _insert_many(connection, INSERT_CHANGE, changes)
+
+
+def save_blocked_lawsuits(connection: psycopg.Connection, lawsuits: Iterable[str]) -> None:
+    _insert_many(connection, INSERT_BLOCKED_LAWSUIT, [(lawsuit,) for lawsuit in lawsuits])
 
 
 def load_active_cases(connection: psycopg.Connection) -> list[Case]:
