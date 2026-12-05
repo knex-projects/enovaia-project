@@ -6,7 +6,7 @@ import pytest
 from enovaia.config import Settings
 from enovaia.generation import llm
 from enovaia.generation.answer import ModelAnswer, ModelIndication
-from enovaia.generation.llm import GenerationError, LlmClient, Usage
+from enovaia.generation.llm import GenerationError, LlmClient, Usage, cost_in_dollars
 
 ANSWER = ModelAnswer(
     orders=["Religar a energia da autora"],
@@ -108,3 +108,20 @@ def test_client_from_settings_uses_the_configured_model_key_and_address(
 
     assert client.model == "another-model"
     assert created == {"api_key": "test-key", "base_url": "https://llm.example.test/v1"}
+
+
+def test_cost_prices_fresh_input_cached_input_and_output_tokens_per_million() -> None:
+    usage = Usage(
+        model="gpt-6-luna",
+        input_tokens=1_000_000,
+        cached_input_tokens=400_000,
+        output_tokens=200_000,
+    )
+
+    assert cost_in_dollars(usage) == pytest.approx(0.06 + 0.004 + 0.10)
+
+
+def test_cost_of_a_model_without_a_known_price_is_unknown() -> None:
+    usage = Usage(model="another-model", input_tokens=10, cached_input_tokens=0, output_tokens=5)
+
+    assert cost_in_dollars(usage) is None
