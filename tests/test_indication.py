@@ -1,3 +1,5 @@
+import pytest
+
 from enovaia.data import Case, CatalogEntry
 from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.indication import CheckedAnswer, check_answer
@@ -92,3 +94,35 @@ def test_excerpt_missing_from_the_ruling_is_not_shown_but_the_obf_stays() -> Non
 
     assert codes(checked) == ["692", "700"]
     assert [indication.excerpt for indication in checked.indications] == [None, None]
+
+
+def test_missing_half_of_a_pair_is_completed_right_after_it() -> None:
+    checked = check(make_answer(("208", "religue a energia"), ("700", "exclua o nome")))
+
+    assert codes(checked) == ["208", "209", "700"]
+    indicated, completed = checked.indications[:2]
+    assert not indicated.completed_pair
+    assert completed.completed_pair
+    assert completed.description == "Descrição da 209"
+    assert completed.justification == (
+        "Completa o par com a 208: os dois códigos do par são sempre indicados juntos."
+    )
+    assert completed.confidence is None
+    assert completed.excerpt == "religue a energia"
+
+
+@pytest.mark.parametrize(
+    ("indicated", "partner"),
+    [("209", "208"), ("617", "618"), ("618", "617"), ("619", "679"), ("679", "619")],
+)
+def test_every_pair_is_completed_from_either_side(indicated: str, partner: str) -> None:
+    checked = check(make_answer((indicated, "religue a energia")))
+
+    assert codes(checked) == [indicated, partner]
+
+
+def test_pair_indicated_whole_is_not_marked_as_completed() -> None:
+    checked = check(make_answer(("209", "religue a energia"), ("208", "religue a energia")))
+
+    assert codes(checked) == ["209", "208"]
+    assert not any(indication.completed_pair for indication in checked.indications)
