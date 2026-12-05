@@ -21,10 +21,10 @@ def test_ties_keep_indexing_order() -> None:
     assert index.rank(["luz"]) == [1, 3, 0, 2]
 
 
-def test_repeated_query_terms_count_each_time() -> None:
+def test_repeated_query_terms_count_once() -> None:
     index = BM25Index([["luz"], ["agua", "agua"]])
 
-    assert index.scores(["luz", "luz"]) == pytest.approx([2 * 0.80259, 0.0], abs=1e-5)
+    assert index.scores(["luz", "luz"]) == index.scores(["luz"])
 
 
 def test_empty_index_ranks_nothing() -> None:

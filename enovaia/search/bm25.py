@@ -24,7 +24,7 @@ class BM25Index:
         length_norm = K1 * (1 - B + B * self._lengths[position] / self._average_length)
         return sum(
             self._idf[term] * frequencies[term] * (K1 + 1) / (frequencies[term] + length_norm)
-            for term in query
+            for term in dict.fromkeys(query)
             if term in frequencies
         )
 
