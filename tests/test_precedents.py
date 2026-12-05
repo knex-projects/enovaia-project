@@ -135,3 +135,12 @@ def test_queried_lawsuit_is_excluded_even_when_formatted() -> None:
     ]
 
     assert selected_ids(cases, lawsuit="0001234-56.2024.8.12.0001") == ["2", "3", "4", "5", "7"]
+
+
+def test_slot_case_never_repeats_a_main_precedent() -> None:
+    cases = [*SIMILAR_CASES[:4], make_case("5", "religue a energia cedo", {"208", "617"})]
+
+    ids = selected_ids(cases)
+
+    assert ids == ["1", "2", "3", "4", "5"]
+    assert len(set(ids)) == len(ids)
