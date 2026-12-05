@@ -2,6 +2,7 @@ import re
 import unicodedata
 
 import snowballstemmer
+from snowballstemmer.basestemmer import BaseStemmer
 
 WORD = re.compile(r"[a-zà-ÿ]+")
 STOPWORDS = frozenset(
@@ -55,23 +56,22 @@ STOPWORDS = frozenset(
 NEGATIONS = frozenset({"nao", "sem", "nem", "nunca", "jamais"})
 MIN_TOKEN_LENGTH = 2
 
-_stemmer = snowballstemmer.stemmer("portuguese")
-
 
 def _fold(word: str) -> str:
     decomposed = unicodedata.normalize("NFD", word)
     return "".join(char for char in decomposed if unicodedata.category(char) != "Mn")
 
 
-def _token(word: str) -> str | None:
+def _token(word: str, stemmer: BaseStemmer) -> str | None:
     folded = _fold(word)
     if folded in NEGATIONS:
         return folded
     if folded in STOPWORDS or len(folded) < MIN_TOKEN_LENGTH:
         return None
-    return _fold(_stemmer.stemWord(word))
+    return _fold(stemmer.stemWord(word))
 
 
 def tokenize(text: str) -> list[str]:
-    tokens = (_token(word) for word in WORD.findall(text.lower()))
+    stemmer = snowballstemmer.stemmer("portuguese")
+    tokens = (_token(word, stemmer) for word in WORD.findall(text.lower()))
     return [token for token in tokens if token is not None]
