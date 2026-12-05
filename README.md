@@ -37,6 +37,20 @@ A geração chama o LLM pela API de respostas da OpenAI. A configuração vem do
 - `LLM_API_KEY`: a chave da API;
 - `LLM_BASE_URL`: o endereço, só quando não for o da OpenAI, como uma implantação no Azure.
 
+### Medição
+
+Mede a solução inteira nos casos de desenvolvimento, com as mesmas métricas do desenho:
+
+```bash
+uv run python -m enovaia.measure --workers 8
+```
+
+- Lê só os casos de desenvolvimento da planilha em `data/`. Os casos de teste ficam de fora.
+- Em cada caso, busca os 5 precedentes fora do próprio processo, chama o LLM e passa a resposta pela conferência. `--workers` é o número de chamadas ao mesmo tempo, 8 por padrão.
+- Usa a chave do `.env`: cada rodada manda os dispositivos ao LLM configurado e tem custo.
+- Grava em `results/`, que não entra no git, um JSON com data, modelo, respostas por caso, métricas, falhas, tokens e custo em dólar.
+- O resumo impresso tem duas colunas. **Modelo** é o que o LLM indicou, comparável aos números do desenho. **Final** é a resposta depois da conferência, com os pares completados.
+
 Os testes automáticos não chamam o LLM.
 
 ## Como contribuir
