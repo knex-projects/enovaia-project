@@ -53,6 +53,21 @@ uv run python -m enovaia.measure --workers 8
 
 Os testes automáticos não chamam o LLM.
 
+### Banco
+
+A base de precedentes fica no Postgres do Compose. Para criar as tabelas e gravar a carga inicial num banco vazio:
+
+```bash
+uv run python -m enovaia.seed
+```
+
+- Lê a planilha e a divisão em `data/` e grava o catálogo das OBFs, com os pares e a exclusão.
+- A versão 1 da base traz os casos de desenvolvimento. A versão 2 tira da busca o caso 10, que tem o mesmo texto do 24 e outro rótulo; vale o rótulo do 24.
+- Dos casos de teste, grava só o número do processo, na lista de processos bloqueados. O texto deles não é lido.
+- Tudo numa transação só. Num banco que já tem as tabelas, o comando para com erro e não grava nada.
+
+Os testes do banco rodam num esquema próprio, desfeito ao fim de cada teste, e não mexem na carga gravada.
+
 ## Como contribuir
 
 - Uma branch por card, criada a partir da `develop`, com prefixo do tipo: `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.
