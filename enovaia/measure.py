@@ -12,6 +12,7 @@ from openai import OpenAIError
 from enovaia.config import get_settings
 from enovaia.data import Case, CatalogEntry, load_catalog, load_dev_cases
 from enovaia.evaluation import CaseResult, summarize
+from enovaia.generation.answer import ModelAnswer
 from enovaia.generation.llm import GenerationError, LlmClient, Usage, cost_in_dollars
 from enovaia.generation.prompt import build_instructions, build_user_input
 from enovaia.indication import CheckedAnswer, check_answer
@@ -27,30 +28,24 @@ MISSING = "-"
 @dataclass(frozen=True)
 class CaseOutcome:
     case: Case
+    model_answer: frozenset[str] = frozenset()
     checked: CheckedAnswer | None = None
     usage: Usage | None = None
     error: str | None = None
 
-    def _codes(self, with_completed_pairs: bool) -> frozenset[str]:
-        if self.checked is None:
-            return frozenset()
-        return frozenset(
-            indication.code
-            for indication in self.checked.indications
-            if with_completed_pairs or not indication.completed_pair
-        )
-
-    @property
-    def model_answer(self) -> frozenset[str]:
-        return self._codes(with_completed_pairs=False)
-
     @property
     def final_answer(self) -> frozenset[str]:
-        return self._codes(with_completed_pairs=True)
+        if self.checked is None:
+            return frozenset()
+        return frozenset(indication.code for indication in self.checked.indications)
 
     @property
     def abstained(self) -> bool:
         return self.checked is not None and self.checked.abstained
+
+
+def _catalog_codes(answer: ModelAnswer, catalog: Mapping[str, CatalogEntry]) -> frozenset[str]:
+    return frozenset(item.code.strip() for item in answer.indications) & catalog.keys()
 
 
 def measure(
@@ -70,8 +65,12 @@ def measure(
             )
         except (GenerationError, OpenAIError) as error:
             return CaseOutcome(case, error=f"{type(error).__name__}: {error}")
-        checked = check_answer(answer, case.ruling, precedents, catalog)
-        return CaseOutcome(case, checked=checked, usage=usage)
+        return CaseOutcome(
+            case,
+            model_answer=_catalog_codes(answer, catalog),
+            checked=check_answer(answer, case.ruling, precedents, catalog),
+            usage=usage,
+        )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(indicate, cases))

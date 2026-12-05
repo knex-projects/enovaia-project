@@ -223,3 +223,19 @@ def test_command_prints_both_answers_side_by_side_with_cost_and_report_path(
     ]
     assert any(line.startswith("Custo: US$ 0,0003") for line in lines)
     assert any(line.startswith("Relatório: results") for line in lines)
+
+
+class AbstainingLlm(FakeLlm):
+    def generate(self, instructions: str, user_input: str) -> tuple[ModelAnswer, Usage]:
+        answer, usage = super().generate(instructions, user_input)
+        abstention = {"abstained": True, "abstention_reason": "Não é um dispositivo"}
+        return answer.model_copy(update=abstention), usage
+
+
+def test_model_answer_is_read_before_the_check_keeping_catalog_codes_even_when_it_abstains() -> (
+    None
+):
+    report = run(AbstainingLlm({"Religue": ["208", "999", "208"], "Exclua": ["700"]}))
+
+    assert [row["model_answer"] for row in report["cases"]] == [["208"], ["700"]]
+    assert [row["final_answer"] for row in report["cases"]] == [[], []]
