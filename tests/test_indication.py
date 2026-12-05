@@ -2,7 +2,7 @@ import pytest
 
 from enovaia.data import Case, CatalogEntry
 from enovaia.generation.answer import ModelAnswer, ModelIndication
-from enovaia.indication import CheckedAnswer, check_answer
+from enovaia.indication import Band, CheckedAnswer, check_answer
 
 CATALOG = {
     code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
@@ -126,3 +126,55 @@ def test_pair_indicated_whole_is_not_marked_as_completed() -> None:
 
     assert codes(checked) == ["209", "208"]
     assert not any(indication.completed_pair for indication in checked.indications)
+
+
+def precedents_with(code: str, votes: int) -> list[Case]:
+    return make_precedents(*([{code}] * votes + [set()] * (5 - votes)))
+
+
+@pytest.mark.parametrize(
+    ("votes", "band"),
+    [
+        (5, Band.HIGH),
+        (4, Band.HIGH),
+        (3, Band.MEDIUM),
+        (2, Band.MEDIUM),
+        (1, Band.LOW),
+        (0, Band.LOW),
+    ],
+)
+def test_band_follows_how_many_of_the_five_precedents_have_the_obf(votes: int, band: Band) -> None:
+    checked = check(make_answer(("700", "exclua o nome")), precedents_with("700", votes))
+
+    assert checked.indications[0].votes == votes
+    assert checked.indications[0].band == band
+
+
+def test_obf_without_any_vote_is_flagged_as_without_precedent() -> None:
+    answer = make_answer(("700", "exclua o nome"), ("692", "religue a energia"))
+
+    checked = check(answer, precedents_with("692", 1))
+
+    assert [indication.without_precedent for indication in checked.indications] == [True, False]
+
+
+def test_completed_pair_gets_its_own_votes() -> None:
+    precedents = make_precedents({"208", "209"}, {"209"}, {"209"}, {"209"}, set())
+
+    checked = check(make_answer(("208", "religue a energia")), precedents)
+
+    assert [(i.code, i.votes, i.band) for i in checked.indications] == [
+        ("208", 1, Band.LOW),
+        ("209", 4, Band.HIGH),
+    ]
+
+
+def test_lowest_band_comes_first() -> None:
+    precedents = make_precedents({"700", "692"}, {"700", "692"}, {"700"}, {"700"}, set())
+    answer = make_answer(
+        ("700", "exclua o nome"), ("692", "religue a energia"), ("800", "pague valor")
+    )
+
+    checked = check(answer, precedents)
+
+    assert codes(checked) == ["800", "692", "700"]

@@ -1,6 +1,8 @@
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 from enovaia.data import Case, CatalogEntry
 from enovaia.generation.answer import ModelAnswer, ModelIndication
@@ -12,6 +14,17 @@ PARTNERS = {code: partner for pair in PAIRS for code, partner in (pair, pair[::-
 PAIR_JUSTIFICATION = (
     "Completa o par com a {code}: os dois códigos do par são sempre indicados juntos."
 )
+HIGH_BAND_VOTES = 4
+MEDIUM_BAND_VOTES = 2
+
+
+class Band(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+BAND_ORDER = tuple(Band)
 
 
 @dataclass(frozen=True)
@@ -21,13 +34,27 @@ class Indication:
     justification: str
     confidence: int | None
     excerpt: str | None
+    votes: int
+    band: Band
     completed_pair: bool = False
+
+    @property
+    def without_precedent(self) -> bool:
+        return self.votes == 0
 
 
 @dataclass(frozen=True)
 class CheckedAnswer:
     indications: tuple[Indication, ...]
     unknown_codes: tuple[str, ...]
+
+
+def _band(votes: int) -> Band:
+    if votes >= HIGH_BAND_VOTES:
+        return Band.HIGH
+    if votes >= MEDIUM_BAND_VOTES:
+        return Band.MEDIUM
+    return Band.LOW
 
 
 def _normalized(text: str) -> str:
@@ -39,36 +66,46 @@ def _quoted(excerpt: str, ruling: str) -> str | None:
     return excerpt if quote and quote in ruling else None
 
 
-def _from_model(item: ModelIndication, entry: CatalogEntry, ruling: str) -> Indication:
+def _from_model(
+    item: ModelIndication, entry: CatalogEntry, ruling: str, votes: Counter[str]
+) -> Indication:
     return Indication(
         code=entry.code,
         description=entry.description,
         justification=item.justification,
         confidence=item.confidence,
         excerpt=_quoted(item.excerpt, ruling),
+        votes=votes[entry.code],
+        band=_band(votes[entry.code]),
     )
 
 
-def _completed_partner(indication: Indication, entry: CatalogEntry) -> Indication:
+def _completed_partner(
+    indication: Indication, entry: CatalogEntry, votes: Counter[str]
+) -> Indication:
     return Indication(
         code=entry.code,
         description=entry.description,
         justification=PAIR_JUSTIFICATION.format(code=indication.code),
         confidence=None,
         excerpt=indication.excerpt,
+        votes=votes[entry.code],
+        band=_band(votes[entry.code]),
         completed_pair=True,
     )
 
 
 def _with_pairs(
-    indications: Mapping[str, Indication], catalog: Mapping[str, CatalogEntry]
+    indications: Mapping[str, Indication],
+    catalog: Mapping[str, CatalogEntry],
+    votes: Counter[str],
 ) -> list[Indication]:
     completed = []
     for indication in indications.values():
         completed.append(indication)
         partner = PARTNERS.get(indication.code)
         if partner and partner not in indications and partner in catalog:
-            completed.append(_completed_partner(indication, catalog[partner]))
+            completed.append(_completed_partner(indication, catalog[partner], votes))
     return completed
 
 
@@ -79,6 +116,7 @@ def check_answer(
     catalog: Mapping[str, CatalogEntry],
 ) -> CheckedAnswer:
     cleaned_ruling = _normalized(clean(ruling, catalog))
+    votes = Counter(code for precedent in precedents for code in precedent.obfs)
     indications: dict[str, Indication] = {}
     unknown_codes: list[str] = []
     for item in answer.indications:
@@ -86,5 +124,9 @@ def check_answer(
         if code not in catalog:
             unknown_codes.append(code)
         elif code not in indications:
-            indications[code] = _from_model(item, catalog[code], cleaned_ruling)
-    return CheckedAnswer(tuple(_with_pairs(indications, catalog)), tuple(unknown_codes))
+            indications[code] = _from_model(item, catalog[code], cleaned_ruling, votes)
+    by_band = sorted(
+        _with_pairs(indications, catalog, votes),
+        key=lambda indication: BAND_ORDER.index(indication.band),
+    )
+    return CheckedAnswer(tuple(by_band), tuple(unknown_codes))
