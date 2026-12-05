@@ -22,7 +22,12 @@ A API fica em `http://localhost:8000` e responde em `/health`.
 
 ### Dados
 
-Planilhas e decisões são confidenciais. Ficam na pasta `data/`, que não entra no git.
+Planilhas e decisões são confidenciais. Ficam na pasta `data/`, que não entra no git. Para rodar com os dados reais, copie para lá:
+
+- `enovaia-500-casos.xlsx`: a planilha da Energisa;
+- `split.json`: a divisão fixa entre desenvolvimento e teste, feita por processo.
+
+Os testes automáticos não usam esses arquivos.
 
 ## Como contribuir
 
