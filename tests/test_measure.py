@@ -250,3 +250,9 @@ def test_report_is_saved_directly_in_the_folder_whatever_the_model_name(tmp_path
     assert report_path.parent == tmp_path
     assert json.loads(report_path.read_text(encoding="utf-8"))["model"] == llm.model
 
+
+def test_workers_must_be_a_positive_number(command_environment: FakeLlm) -> None:
+    with pytest.raises(SystemExit):
+        main(["--workers", "0"])
+
+    assert command_environment.inputs == []
