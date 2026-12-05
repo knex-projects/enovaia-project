@@ -1,9 +1,6 @@
-import json
-
 import pytest
-from openpyxl import Workbook
 
-from enovaia.data import CatalogEntry, load_catalog, load_dev_cases
+from enovaia.data import CatalogEntry, load_catalog, load_dev_cases, load_test_lawsuits
 
 CATALOG_ROWS = [
     ("Código", "Descrição", "Detalhamento Simplificado"),
@@ -26,18 +23,8 @@ SPLIT = {"seed": 42, "test_share": 0.3, "dev": ["1", "2", "3", "5"], "test": ["4
 
 
 @pytest.fixture
-def data_files(tmp_path):
-    workbook = Workbook()
-    workbook.active.title = "Solicitações"
-    for title, rows in (("OBFs", CATALOG_ROWS), ("Amostra com gabarito", LABELED_ROWS)):
-        sheet = workbook.create_sheet(title)
-        for row in rows:
-            sheet.append(row)
-    workbook_path = tmp_path / "cases.xlsx"
-    workbook.save(workbook_path)
-    split_path = tmp_path / "split.json"
-    split_path.write_text(json.dumps(SPLIT), encoding="utf-8")
-    return workbook_path, split_path
+def data_files(write_data_files):
+    return write_data_files(CATALOG_ROWS, LABELED_ROWS, SPLIT)
 
 
 def test_load_dev_cases_returns_only_dev_cases(data_files):
@@ -79,3 +66,14 @@ def test_load_catalog_reads_code_description_and_guidance(data_files):
 
     assert list(catalog) == ["208", "209", "617"]
     assert catalog["617"] == CatalogEntry("617", "Pagar multa", "Multa por descumprimento")
+
+
+def test_load_test_lawsuits_returns_the_normalized_lawsuits_of_the_test_cases(data_files):
+    assert load_test_lawsuits(*data_files) == {"00055552220248120003"}
+
+
+def test_load_test_lawsuits_never_needs_the_ruling_or_the_label(write_data_files):
+    lawsuit_only_rows = [(case_id, lawsuit) for case_id, lawsuit, *_ in LABELED_ROWS]
+    data_files = write_data_files(CATALOG_ROWS, lawsuit_only_rows, SPLIT)
+
+    assert load_test_lawsuits(*data_files) == {"00055552220248120003"}
