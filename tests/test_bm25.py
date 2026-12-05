@@ -25,3 +25,11 @@ def test_repeated_query_terms_count_each_time() -> None:
     index = BM25Index([["luz"], ["agua", "agua"]])
 
     assert index.scores(["luz", "luz"]) == pytest.approx([2 * 0.80259, 0.0], abs=1e-5)
+
+
+def test_empty_index_ranks_nothing() -> None:
+    assert BM25Index([]).rank(["luz"]) == []
+
+
+def test_documents_without_terms_score_zero() -> None:
+    assert BM25Index([[], []]).scores(["luz"]) == [0.0, 0.0]

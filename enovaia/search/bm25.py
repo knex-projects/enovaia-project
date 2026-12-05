@@ -10,7 +10,8 @@ class BM25Index:
     def __init__(self, documents: Sequence[Sequence[str]]) -> None:
         self._term_frequencies = [Counter(document) for document in documents]
         self._lengths = [len(document) for document in documents]
-        self._average_length = sum(self._lengths) / len(documents)
+        total_length = sum(self._lengths)
+        self._average_length = total_length / len(documents) if total_length else 1.0
         document_frequencies = Counter(term for document in documents for term in set(document))
         total = len(documents)
         self._idf = {
