@@ -125,3 +125,13 @@ def test_query_and_cases_are_cleaned_before_matching() -> None:
     ]
 
     assert selected_ids(cases, ruling="Pague R$ 500,00") == ["2", "1"]
+
+
+def test_queried_lawsuit_is_excluded_even_when_formatted() -> None:
+    cases = [
+        make_case("1", "religue a energia", {"208"}, lawsuit="00012345620248120001"),
+        *SIMILAR_CASES[1:],
+        make_case("7", "religue a energia tarde", {"208"}),
+    ]
+
+    assert selected_ids(cases, lawsuit="0001234-56.2024.8.12.0001") == ["2", "3", "4", "5", "7"]

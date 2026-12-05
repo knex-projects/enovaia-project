@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import islice
 
-from enovaia.data import Case, CatalogEntry
+from enovaia.data import Case, CatalogEntry, normalize_lawsuit
 from enovaia.search.bm25 import BM25Index
 from enovaia.search.cleaning import clean
 from enovaia.search.tokenizer import tokenize
@@ -47,7 +47,7 @@ class PrecedentSearch:
 
     def select_precedents(self, ruling: str, lawsuit: str) -> list[Case]:
         query = self._tokens(ruling)
-        ranked = self._ranked_cases(query, lawsuit)
+        ranked = self._ranked_cases(query, normalize_lawsuit(lawsuit))
         slot_cases = list(islice(self._rare_obf_cases(query, ranked), SLOTS))
         fallback = [case for case in ranked[MAIN_K:] if case not in slot_cases]
         return ranked[:MAIN_K] + (slot_cases + fallback)[:SLOTS]
