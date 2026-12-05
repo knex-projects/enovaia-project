@@ -137,7 +137,7 @@ def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datet
 
 def write_report(report: dict, directory: Path, measured_at: datetime) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"measurement-{measured_at:%Y%m%dT%H%M%SZ}-{report['model']}.json"
+    path = directory / f"measurement-{measured_at:%Y%m%dT%H%M%SZ}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 

@@ -12,7 +12,7 @@ from enovaia.data import Case, CatalogEntry
 from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.generation.llm import GenerationError, LlmClient, Usage
 from enovaia.generation.prompt import NEW_RULING_HEADER
-from enovaia.measure import build_report, main, measure
+from enovaia.measure import build_report, main, measure, write_report
 
 CATALOG = {
     code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
@@ -239,3 +239,14 @@ def test_model_answer_is_read_before_the_check_keeping_catalog_codes_even_when_i
 
     assert [row["model_answer"] for row in report["cases"]] == [["208"], ["700"]]
     assert [row["final_answer"] for row in report["cases"]] == [[], []]
+
+
+def test_report_is_saved_directly_in_the_folder_whatever_the_model_name(tmp_path: Path) -> None:
+    llm = FakeLlm({"Religue": ["208"], "Exclua": ["700"]})
+    llm.model = "azure/gpt-6-luna:latest"
+
+    report_path = write_report(run(llm), tmp_path, MEASURED_AT)
+
+    assert report_path.parent == tmp_path
+    assert json.loads(report_path.read_text(encoding="utf-8"))["model"] == llm.model
+
