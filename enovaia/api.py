@@ -14,6 +14,8 @@ from enovaia.database import (
     MissingLawsuitError,
     Review,
     RulingConflictError,
+    SuggestionAlreadyReviewedError,
+    SuggestionNotFoundError,
     UnknownObfError,
     review_suggestion,
 )
@@ -27,6 +29,8 @@ REFUSAL_STATUS = {
     MissingLawsuitError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     BlockedLawsuitError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     UnknownObfError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    SuggestionNotFoundError: status.HTTP_404_NOT_FOUND,
+    SuggestionAlreadyReviewedError: status.HTTP_409_CONFLICT,
 }
 LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
 

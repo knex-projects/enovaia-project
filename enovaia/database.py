@@ -61,6 +61,14 @@ class Review:
     supersedes_case_id: int | None = None
 
 
+class SuggestionNotFoundError(LookupError):
+    pass
+
+
+class SuggestionAlreadyReviewedError(ValueError):
+    pass
+
+
 class NothingToRevertError(LookupError):
     pass
 
@@ -118,7 +126,9 @@ SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s
 SELECT_OBF_CODES = "SELECT code FROM obf"
 SELECT_OBF_CATALOG = "SELECT code, description, guidance FROM obf ORDER BY position"
 SELECT_CURRENT_VERSION = "SELECT max(id) FROM base_version"
-SELECT_SUGGESTION_TO_REVIEW = "SELECT ruling, lawsuit FROM suggestion WHERE id = %s FOR UPDATE"
+SELECT_SUGGESTION_TO_REVIEW = """
+    SELECT ruling, lawsuit, outcome FROM suggestion WHERE id = %s FOR UPDATE
+"""
 SELECT_INDICATED_OBFS = """
     SELECT obf_code FROM suggestion_obf WHERE suggestion_id = %s AND kind = 'indicated'
 """
@@ -428,9 +438,14 @@ def _record_review(connection: psycopg.Connection, review: Review, outcome: str)
 
 
 def _correction(connection: psycopg.Connection, review: Review) -> Correction:
-    ruling, lawsuit = connection.execute(
-        SELECT_SUGGESTION_TO_REVIEW, (review.suggestion_id,)
-    ).fetchone()
+    row = connection.execute(SELECT_SUGGESTION_TO_REVIEW, (review.suggestion_id,)).fetchone()
+    if row is None:
+        raise SuggestionNotFoundError(f"suggestion {review.suggestion_id} does not exist")
+    ruling, lawsuit, outcome = row
+    if outcome is not None:
+        raise SuggestionAlreadyReviewedError(
+            f"suggestion {review.suggestion_id} was already reviewed: {outcome}"
+        )
     return Correction(
         lawsuit=lawsuit or review.lawsuit or "",
         decision_type=None,

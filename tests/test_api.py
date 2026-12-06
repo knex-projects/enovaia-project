@@ -371,3 +371,24 @@ def test_confirmed_conflict_takes_the_old_case_out_of_the_search(client, base):
     active_ids = [int(case.case_id) for case in load_active_cases(base)]
     assert conflicting_id not in active_ids
     assert response.json()["case_id"] in active_ids
+
+
+def test_correction_of_an_unknown_suggestion_answers_404(client, base):
+    before = counts(base)
+
+    response = correct(client, 404404, ["208"])
+
+    assert response.status_code == 404
+    assert counts(base) == before
+
+
+def test_second_review_of_a_suggestion_answers_409_and_keeps_the_first(client, base):
+    suggestion_id = indicate(client)
+    correct(client, suggestion_id, ["208", "209"])
+    before = counts(base)
+
+    response = correct(client, suggestion_id, ["208"], reviewer="Bia")
+
+    assert response.status_code == 409
+    assert review_of(base, suggestion_id) == ("accepted", "Ana", True)
+    assert counts(base) == before
