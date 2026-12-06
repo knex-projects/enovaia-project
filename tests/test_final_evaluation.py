@@ -2,14 +2,17 @@ import hashlib
 import json
 import re
 from contextlib import nullcontext
+from dataclasses import fields
 from pathlib import Path
 
 import psycopg
 import pytest
 
+import enovaia
 from enovaia.config import get_settings
 from enovaia.data import Case, CatalogEntry
 from enovaia.database import create_schema, save_cases, save_catalog, save_version
+from enovaia.evaluation import Metrics
 from enovaia.final_evaluation import main
 from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.generation.llm import GenerationError, LlmClient, Usage
@@ -257,3 +260,59 @@ def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_
     shown = "".join(precedents_shown(text) for text in llm.inputs)
     assert DEV_SPREADSHEET_MARK not in shown
     assert RETIRED_RULING not in shown
+
+
+RECORD_KEYS = {
+    "date",
+    "model",
+    "prompt_hash",
+    "base_version_id",
+    "cases",
+    "failures",
+    "metrics",
+    "seed",
+    "resamples",
+    "f2_pairs_interval_95",
+    "tokens",
+    "cost_dollars",
+}
+TEST_CASE_IDS = {"31", "32", "33"}
+TEST_LAWSUITS = ("0000301", "0000302", "00003010020248120001", "00003020020248120001")
+
+
+def texts_in(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in texts_in(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in texts_in(item)]
+    return []
+
+
+def test_summary_and_record_carry_no_case_id_text_gold_or_answer(command, llm, capsys):
+    llm.answers = {"Religue": ["208"], "fixada": ["617"]}
+
+    main(["--workers", "2"])
+
+    summary = capsys.readouterr().out
+    [use] = recorded_uses()
+    assert set(use) == RECORD_KEYS
+    metric_names = {field.name for field in fields(Metrics)}
+    assert all(set(use["metrics"][column]) == metric_names for column in use["metrics"])
+    assert sorted(texts_in(use)) == sorted([use["date"], use["model"], use["prompt_hash"]])
+    assert not TEST_CASE_IDS & set(re.findall(r"[\w,]+", summary.replace(use["date"], "")))
+    assert not any(ruling in summary for ruling in TEST_RULINGS)
+    assert not any(lawsuit in summary for lawsuit in TEST_LAWSUITS)
+
+
+def test_only_the_final_evaluation_reads_the_test_cases():
+    package = Path(enovaia.__file__).parent
+
+    readers = {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*.py")
+        if "load_test_cases" in path.read_text(encoding="utf-8")
+    }
+
+    assert readers == {"data.py", "final_evaluation.py"}
