@@ -30,6 +30,10 @@ class BlockedLawsuitError(ValueError):
     pass
 
 
+class NothingToRevertError(LookupError):
+    pass
+
+
 class RulingConflictError(ValueError):
     def __init__(self, cases: list[Case]) -> None:
         case_ids = [case.case_id for case in cases]
@@ -56,6 +60,27 @@ INSERT_CASE = """
 INSERT_CASE_OBF = "INSERT INTO case_obf (case_id, obf_code) VALUES (%s, %s)"
 INSERT_VERSION = "INSERT INTO base_version (reason, author) VALUES (%s, %s) RETURNING id"
 INSERT_CHANGE = "INSERT INTO base_change (version_id, case_id, action) VALUES (%s, %s, %s)"
+SELECT_VERSION_TO_REVERT = """
+    SELECT max(id)
+    FROM base_version
+    WHERE reason <> 'revert'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM base_version AS reverting
+            WHERE reverting.reverts_version_id = base_version.id
+        )
+"""
+INSERT_REVERT_VERSION = """
+    INSERT INTO base_version (reason, author, reverts_version_id)
+    VALUES ('revert', %s, %s)
+    RETURNING id
+"""
+INSERT_INVERSE_CHANGES = """
+    INSERT INTO base_change (version_id, case_id, action)
+    SELECT %s, case_id, CASE action WHEN 'add' THEN 'remove' ELSE 'add' END
+    FROM base_change
+    WHERE version_id = %s
+"""
 INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
 SELECT_ACTIVE_CASE_ROWS = """
@@ -227,3 +252,12 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
             removed=superseded,
         )
     return replace(case, case_id=str(case_id))
+
+
+def revert_last_version(connection: psycopg.Connection, author: str) -> None:
+    with connection.transaction():
+        target_id = connection.execute(SELECT_VERSION_TO_REVERT).fetchone()[0]
+        if target_id is None:
+            raise NothingToRevertError("every version has already been reverted")
+        version_id = connection.execute(INSERT_REVERT_VERSION, (author, target_id)).fetchone()[0]
+        connection.execute(INSERT_INVERSE_CHANGES, (version_id, target_id))

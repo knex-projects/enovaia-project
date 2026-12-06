@@ -9,9 +9,11 @@ from enovaia.database import (
     BlockedLawsuitError,
     Correction,
     MissingLawsuitError,
+    NothingToRevertError,
     RulingConflictError,
     create_schema,
     load_active_cases,
+    revert_last_version,
     save_blocked_lawsuits,
     save_cases,
     save_catalog,
@@ -228,3 +230,50 @@ def test_case_that_left_the_search_does_not_trigger_the_warning(seeded):
     saved = save_correction(seeded, RECONNECTION_RELABELED)
 
     assert load_active_cases(seeded)[-1] == saved
+
+
+def latest_version(connection) -> tuple[int, str, str, int | None]:
+    return connection.execute(
+        "SELECT id, reason, author, reverts_version_id FROM base_version"
+        " WHERE id = (SELECT max(id) FROM base_version)"
+    ).fetchone()
+
+
+def test_revert_brings_back_the_active_cases_of_the_previous_version(seeded):
+    before = load_active_cases(seeded)
+    save_correction(seeded, CORRECTION)
+    correction_version_id = latest_version(seeded)[0]
+
+    revert_last_version(seeded, author="Bruno")
+
+    assert load_active_cases(seeded) == before
+    assert latest_version(seeded)[1:] == ("revert", "Bruno", correction_version_id)
+
+
+def test_two_reverts_in_a_row_go_back_two_versions(seeded):
+    seed_cases = load_active_cases(seeded)
+    save_correction(seeded, CORRECTION)
+    doubled_fine = replace(CORRECTION, ruling="Pague a multa em dobro.", obfs=frozenset({"617"}))
+    save_correction(seeded, doubled_fine)
+
+    revert_last_version(seeded, author="Bruno")
+    revert_last_version(seeded, author="Bruno")
+
+    assert load_active_cases(seeded) == seed_cases
+
+
+def test_reverting_a_confirmed_conflict_brings_the_old_case_back(seeded):
+    before = load_active_cases(seeded)
+    existing_id = int(before[0].case_id)
+    save_correction(seeded, replace(RECONNECTION_RELABELED, supersedes_case_id=existing_id))
+
+    revert_last_version(seeded, author="Bruno")
+
+    assert load_active_cases(seeded) == before
+
+
+def test_revert_without_a_version_to_undo_is_refused_and_saves_nothing(base):
+    with pytest.raises(NothingToRevertError):
+        revert_last_version(base, author="Bruno")
+
+    assert saved_rows(base) == (0, 0)
