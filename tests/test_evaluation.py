@@ -1,6 +1,6 @@
 import pytest
 
-from enovaia.evaluation import CaseResult, summarize
+from enovaia.evaluation import CaseResult, f2_pairs_interval, summarize
 
 
 def result(gold: set[str], predicted: set[str], abstained: bool = False) -> CaseResult:
@@ -90,3 +90,31 @@ def test_abstentions_are_counted_and_the_case_scores_as_nothing_predicted() -> N
     assert metrics.cases == 3
     assert metrics.abstained == 2
     assert metrics.coverage == pytest.approx(1 / 2)
+
+
+def test_f2_pairs_interval_resamples_whole_lawsuits_so_a_single_lawsuit_has_no_spread() -> None:
+    lawsuit = [result({"700"}, {"700"}), result({"800"}, set()), result({"617"}, {"617", "900"})]
+
+    low, high = f2_pairs_interval([lawsuit], resamples=500, seed=7)
+
+    assert low == high == pytest.approx(summarize(lawsuit).f2_pairs)
+
+
+def test_f2_pairs_interval_runs_from_the_2_5_to_the_97_5_percentile_of_the_resamples() -> None:
+    perfect, missed = [result({"700"}, {"700"})], [result({"800"}, set())]
+
+    assert f2_pairs_interval([perfect, missed], resamples=1000, seed=7) == (0.0, 1.0)
+
+
+def test_f2_pairs_interval_is_the_same_for_the_same_seed() -> None:
+    lawsuits = [
+        [result({"700"}, {"700"})],
+        [result({"800"}, set())],
+        [result({"617"}, {"617", "900"})],
+        [result({"208", "209"}, {"208"}), result({"692"}, {"692"})],
+    ]
+
+    first = f2_pairs_interval(lawsuits, resamples=500, seed=7)
+
+    assert f2_pairs_interval(lawsuits, resamples=500, seed=7) == first
+    assert first[0] < first[1]

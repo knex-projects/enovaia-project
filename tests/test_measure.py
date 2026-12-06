@@ -12,7 +12,8 @@ from enovaia.data import Case, CatalogEntry
 from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.generation.llm import GenerationError, LlmClient, Usage
 from enovaia.generation.prompt import NEW_RULING_HEADER
-from enovaia.measure import build_report, main, measure, write_report
+from enovaia.measure import build_report, main, measure, sample_base, write_report
+from enovaia.search.precedents import PrecedentSearch
 
 CATALOG = {
     code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
@@ -70,7 +71,8 @@ class FakeLlm:
 
 
 def run(llm: FakeLlm, cases: list[Case] = CASES, workers: int = 2) -> dict:
-    return build_report(measure(cases, CATALOG, llm, workers), llm.model, MEASURED_AT)
+    outcomes = measure(cases, PrecedentSearch(cases, CATALOG), CATALOG, llm, workers)
+    return build_report(outcomes, llm.model, MEASURED_AT)
 
 
 def test_final_answer_completes_pairs_and_the_model_answer_keeps_only_what_the_model_said() -> None:
@@ -256,3 +258,58 @@ def test_workers_must_be_a_positive_number(command_environment: FakeLlm) -> None
         main(["--workers", "0"])
 
     assert command_environment.inputs == []
+
+
+MANY_CASES = [make_case(str(number), f"Dispositivo {number}.", {"692"}) for number in range(1, 21)]
+
+
+def test_the_same_seed_draws_the_same_base_of_the_requested_size_from_the_cases() -> None:
+    base = sample_base(MANY_CASES, 5, seed=3)
+
+    assert len(base) == 5
+    assert set(base) <= set(MANY_CASES)
+    assert sample_base(MANY_CASES, 5, seed=3) == base
+    assert sample_base(MANY_CASES, 5, seed=4) != base
+
+
+def test_a_size_equal_to_or_above_the_total_keeps_every_case_in_order() -> None:
+    assert sample_base(MANY_CASES, 20, seed=3) == MANY_CASES
+    assert sample_base(MANY_CASES, 50, seed=3) == MANY_CASES
+
+
+def test_command_with_a_base_size_searches_only_the_drawn_cases_and_measures_every_dev_case(
+    command_environment: FakeLlm,
+) -> None:
+    main(["--workers", "2", "--base-size", "1", "--seed", "7"])
+
+    [report_path] = Path("results").glob("*.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert [row["case_id"] for row in report["cases"]] == ["1", "2"]
+    assert report["base"] == {"size": 1, "dev_cases": 2, "seed": 7}
+    precedent_parts = [text.split(NEW_RULING_HEADER)[0] for text in command_environment.inputs]
+    rulings = ["Religue a energia da autora.", "Exclua o nome dos cadastros."]
+    assert sum(any(ruling in part for part in precedent_parts) for ruling in rulings) == 1
+
+
+def test_command_without_a_base_size_searches_every_dev_case_as_before(
+    command_environment: FakeLlm,
+) -> None:
+    main(["--workers", "2", "--seed", "7"])
+
+    [report_path] = Path("results").glob("*.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["base"] == {"size": 2, "dev_cases": 2, "seed": None}
+    precedent_parts = [text.split(NEW_RULING_HEADER)[0] for text in command_environment.inputs]
+    rulings = ["Religue a energia da autora.", "Exclua o nome dos cadastros."]
+    assert all(any(ruling in part for part in precedent_parts) for ruling in rulings)
+
+
+def test_summary_says_which_base_the_search_used(
+    command_environment: FakeLlm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--workers", "2", "--base-size", "1", "--seed", "7"])
+    main(["--workers", "2"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert "Base: sorteio de 1 dos 2 casos de desenvolvimento, semente 7" in lines
+    assert "Base: os 2 casos de desenvolvimento" in lines
