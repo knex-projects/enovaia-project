@@ -7,7 +7,7 @@ CATALOG_CODES = {"12", "208", "617"}
 def test_lawsuit_number_is_removed() -> None:
     text = "Autos 0001234-56.2024.8.12.0001. Religue-se."
 
-    assert clean(text, CATALOG_CODES) == "Autos  . Religue-se."
+    assert clean(text, CATALOG_CODES) == "Autos . Religue-se."
 
 
 def test_amounts_in_reais_become_a_placeholder() -> None:
@@ -19,7 +19,29 @@ def test_amounts_in_reais_become_a_placeholder() -> None:
 def test_loose_catalog_codes_with_three_or_more_digits_are_removed() -> None:
     text = "cumpra a OBF 617 e o item 12, não a 999"
 
-    assert clean(text, CATALOG_CODES) == "cumpra a OBF   e o item 12, não a 999"
+    assert clean(text, CATALOG_CODES) == "cumpra a OBF e o item 12, não a 999"
+
+
+def test_catalog_code_inside_a_formatted_number_is_kept() -> None:
+    text = "fatura de 1.208,50 do processo 617/2024"
+
+    assert clean(text, CATALOG_CODES) == text
+
+
+def test_catalog_code_glued_to_letters_is_removed() -> None:
+    assert clean("cumpra a OBF208.", CATALOG_CODES) == "cumpra a OBF ."
+
+
+def test_whitespace_is_collapsed_and_trimmed() -> None:
+    text = "  Concedo a tutela:\n\n(i) religue a energia;\t e\n(ii) abstenha-se.  "
+
+    assert clean(text, CATALOG_CODES) == (
+        "Concedo a tutela: (i) religue a energia; e (ii) abstenha-se."
+    )
+
+
+def test_text_is_only_trimmed_without_catalog_codes() -> None:
+    assert clean(" religue a 208 ", set()) == "religue a 208"
 
 
 def test_amount_matching_a_catalog_code_stays_an_amount() -> None:

@@ -15,6 +15,7 @@ DECISION_TYPE_COLUMN = "tipo"
 RULING_COLUMN = "dispos"
 LABEL_COLUMN = "indica"
 LABELED_COLUMNS = (ID_COLUMN, LAWSUIT_COLUMN, DECISION_TYPE_COLUMN, RULING_COLUMN, LABEL_COLUMN)
+LAWSUIT_ONLY_COLUMNS = (ID_COLUMN, LAWSUIT_COLUMN)
 
 CODE_COLUMN = "código"
 DESCRIPTION_COLUMN = "descrição"
@@ -30,7 +31,7 @@ OBF_CODE_AT_LINE_START = re.compile(r"^\s*(\d{2,3})(?!\d)", re.MULTILINE)
 class Case:
     case_id: str
     lawsuit: str
-    decision_type: str
+    decision_type: str | None
     ruling: str
     obfs: frozenset[str]
 
@@ -87,9 +88,9 @@ def _read_records(workbook_path: Path, sheet: str, wanted: tuple[str, ...]) -> I
         workbook.close()
 
 
-def _dev_case_ids(split_path: Path) -> set[str]:
+def _split_case_ids(split_path: Path, side: str) -> set[str]:
     split = json.loads(Path(split_path).read_text(encoding="utf-8"))
-    return set(split["dev"])
+    return set(split[side])
 
 
 def load_catalog(workbook_path: Path) -> dict[str, CatalogEntry]:
@@ -105,7 +106,7 @@ def load_catalog(workbook_path: Path) -> dict[str, CatalogEntry]:
 
 
 def load_dev_cases(workbook_path: Path, split_path: Path) -> list[Case]:
-    dev_ids = _dev_case_ids(split_path)
+    dev_ids = _split_case_ids(split_path, "dev")
     catalog_codes = set(load_catalog(workbook_path))
     cases = []
     for record in _read_records(workbook_path, LABELED_SHEET, LABELED_COLUMNS):
@@ -122,3 +123,13 @@ def load_dev_cases(workbook_path: Path, split_path: Path) -> list[Case]:
             )
         )
     return cases
+
+
+def load_test_lawsuits(workbook_path: Path, split_path: Path) -> frozenset[str]:
+    test_ids = _split_case_ids(split_path, "test")
+    records = _read_records(workbook_path, LABELED_SHEET, LAWSUIT_ONLY_COLUMNS)
+    return frozenset(
+        normalize_lawsuit(record[LAWSUIT_COLUMN])
+        for record in records
+        if normalize_case_id(record[ID_COLUMN]) in test_ids
+    )
