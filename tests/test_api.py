@@ -198,9 +198,34 @@ def suggestion_count(connection) -> int:
     return connection.execute("SELECT count(*) FROM suggestion").fetchone()[0]
 
 
+@pytest.mark.parametrize("ruling", ["", "   "])
+def test_empty_ruling_is_refused_and_saves_nothing(client, base, llm, ruling):
+    response = client.post("/v1/indications", json={"ruling": ruling})
+
+    assert response.status_code == 422
+    assert llm.inputs == []
+    assert suggestion_count(base) == 0
+
+
 @pytest.mark.parametrize("llm", [FakeLlm(answer=None)])
 def test_llm_failure_answers_503_and_saves_nothing(client, base, llm):
     response = client.post("/v1/indications", json={"ruling": RULING})
 
     assert response.status_code == 503
     assert suggestion_count(base) == 0
+
+
+def test_search_is_rebuilt_when_the_base_version_changes(client, base):
+    indicate(client)
+    newcomer = Case("6", "106", "Liminar", "Religue a energia da autora já.", frozenset({"208"}))
+    [newcomer_id] = save_cases(base, [newcomer], source="seed", author="energisa")
+    save_version(base, reason="seed", author="energisa", added=[newcomer_id])
+
+    response = client.post("/v1/indications", json={"ruling": RULING, "lawsuit": "999"})
+
+    precedent_ids = base.execute(
+        "SELECT case_id FROM suggestion_precedent WHERE suggestion_id = %s",
+        (response.json()["suggestion_id"],),
+    ).fetchall()
+    assert response.json()["base_version_id"] == 2
+    assert (newcomer_id,) in precedent_ids
