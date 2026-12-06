@@ -17,11 +17,12 @@ SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 @dataclass(frozen=True)
 class Correction:
     lawsuit: str
-    decision_type: str
+    decision_type: str | None
     ruling: str
     obfs: frozenset[str]
     author: str
     supersedes_case_id: int | None = None
+    suggestion_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,13 @@ class UnknownObfError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class Review:
+    suggestion_id: int
+    obfs: frozenset[str]
+    reviewer: str
+
+
 class NothingToRevertError(LookupError):
     pass
 
@@ -73,9 +81,10 @@ INSERT_CASE = """
         ruling_hash,
         source,
         author,
-        supersedes_case_id
+        supersedes_case_id,
+        suggestion_id
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING id
 """
 INSERT_CASE_OBF = "INSERT INTO case_obf (case_id, obf_code) VALUES (%s, %s)"
@@ -107,6 +116,15 @@ SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s
 SELECT_OBF_CODES = "SELECT code FROM obf"
 SELECT_OBF_CATALOG = "SELECT code, description, guidance FROM obf ORDER BY position"
 SELECT_CURRENT_VERSION = "SELECT max(id) FROM base_version"
+SELECT_SUGGESTION_TO_REVIEW = "SELECT ruling, lawsuit FROM suggestion WHERE id = %s FOR UPDATE"
+SELECT_INDICATED_OBFS = """
+    SELECT obf_code FROM suggestion_obf WHERE suggestion_id = %s AND kind = 'indicated'
+"""
+UPDATE_SUGGESTION_REVIEW = """
+    UPDATE suggestion
+    SET outcome = %s, reviewer = %s, reviewed_at = CURRENT_TIMESTAMP
+    WHERE id = %s
+"""
 INSERT_SUGGESTION = """
     INSERT INTO suggestion (
         ruling,
@@ -193,6 +211,7 @@ def _insert_case(
     author: str,
     external_id: str | None = None,
     supersedes_case_id: int | None = None,
+    suggestion_id: int | None = None,
 ) -> int:
     row = connection.execute(
         INSERT_CASE,
@@ -205,6 +224,7 @@ def _insert_case(
             source,
             author,
             supersedes_case_id,
+            suggestion_id,
         ),
     ).fetchone()
     return row[0]
@@ -314,6 +334,7 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
             "correction",
             correction.author,
             supersedes_case_id=correction.supersedes_case_id,
+            suggestion_id=correction.suggestion_id,
         )
         _insert_case_obfs(connection, [case_id], [case])
         save_version(
@@ -393,3 +414,37 @@ def save_suggestion(connection: psycopg.Connection, suggestion: NewSuggestion) -
         )
         _insert_many(connection, INSERT_SUGGESTION_OBF, _obf_rows(suggestion_id, suggestion.answer))
     return suggestion_id
+
+
+def _indicated_obfs(connection: psycopg.Connection, suggestion_id: int) -> frozenset[str]:
+    rows = connection.execute(SELECT_INDICATED_OBFS, (suggestion_id,)).fetchall()
+    return frozenset(code for (code,) in rows)
+
+
+def _record_review(connection: psycopg.Connection, review: Review, outcome: str) -> None:
+    connection.execute(UPDATE_SUGGESTION_REVIEW, (outcome, review.reviewer, review.suggestion_id))
+
+
+def _correction(connection: psycopg.Connection, review: Review) -> Correction:
+    ruling, lawsuit = connection.execute(
+        SELECT_SUGGESTION_TO_REVIEW, (review.suggestion_id,)
+    ).fetchone()
+    return Correction(
+        lawsuit=lawsuit,
+        decision_type=None,
+        ruling=ruling,
+        obfs=review.obfs,
+        author=review.reviewer,
+        suggestion_id=review.suggestion_id,
+    )
+
+
+def review_suggestion(connection: psycopg.Connection, review: Review) -> Case | None:
+    with connection.transaction():
+        correction = _correction(connection, review)
+        if review.obfs == _indicated_obfs(connection, review.suggestion_id):
+            _record_review(connection, review, "accepted")
+            return None
+        case = save_correction(connection, correction)
+        _record_review(connection, review, "corrected")
+    return case

@@ -229,3 +229,63 @@ def test_search_is_rebuilt_when_the_base_version_changes(client, base):
     ).fetchall()
     assert response.json()["base_version_id"] == 2
     assert (newcomer_id,) in precedent_ids
+
+
+def correct(client: TestClient, suggestion_id: int, obfs: list[str], **fields):
+    payload = {"suggestion_id": suggestion_id, "obfs": obfs, "reviewer": "Ana", **fields}
+    return client.post("/v1/corrections", json=payload)
+
+
+def review_of(connection, suggestion_id: int) -> tuple:
+    return connection.execute(
+        "SELECT outcome, reviewer, reviewed_at IS NOT NULL FROM suggestion WHERE id = %s",
+        (suggestion_id,),
+    ).fetchone()
+
+
+def counts(connection) -> tuple[int, int]:
+    return connection.execute(
+        "SELECT (SELECT count(*) FROM cases), (SELECT count(*) FROM base_version)"
+    ).fetchone()
+
+
+def test_correction_with_the_indicated_obfs_records_the_acceptance_without_a_new_case(client, base):
+    suggestion_id = indicate(client)
+    before = counts(base)
+
+    response = correct(client, suggestion_id, ["209", "208"])
+
+    assert response.status_code == 200
+    assert response.json() == {"outcome": "accepted", "case_id": None}
+    assert review_of(base, suggestion_id) == ("accepted", "Ana", True)
+    assert counts(base) == before
+
+
+def test_correction_with_other_obfs_saves_a_case_linked_to_the_suggestion(client, base):
+    suggestion_id = indicate(client)
+
+    response = correct(client, suggestion_id, ["208"])
+
+    assert response.status_code == 200
+    case_id = response.json()["case_id"]
+    assert response.json() == {"outcome": "corrected", "case_id": case_id}
+    assert review_of(base, suggestion_id) == ("corrected", "Ana", True)
+    saved = base.execute(
+        "SELECT cases.ruling, cases.lawsuit, cases.source, cases.author, cases.suggestion_id,"
+        " array_agg(case_obf.obf_code)"
+        " FROM cases JOIN case_obf ON case_obf.case_id = cases.id"
+        " WHERE cases.id = %s GROUP BY cases.id",
+        (case_id,),
+    ).fetchone()
+    assert saved == (RULING, "999", "correction", "Ana", suggestion_id, ["208"])
+
+
+def test_next_indication_can_take_the_corrected_case_as_a_precedent(client, base):
+    case_id = correct(client, indicate(client), ["208"]).json()["case_id"]
+
+    next_id = indicate(client, lawsuit="888")
+
+    precedent_ids = base.execute(
+        "SELECT case_id FROM suggestion_precedent WHERE suggestion_id = %s", (next_id,)
+    ).fetchall()
+    assert (case_id,) in precedent_ids

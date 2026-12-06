@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -8,6 +8,7 @@ from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
 from enovaia.config import get_settings
+from enovaia.database import Review, review_suggestion
 from enovaia.generation.llm import GenerationError, LlmClient
 from enovaia.indication import Band, Indication, Suggestion
 from enovaia.suggestions import ActiveBase, Suggested, suggest
@@ -47,6 +48,17 @@ class IndicationResponse(BaseModel):
     abstention_reason: str | None
     base_version_id: int
     model: str
+
+
+class CorrectionRequest(BaseModel):
+    suggestion_id: int
+    obfs: list[str]
+    reviewer: NonBlankText
+
+
+class CorrectionResponse(BaseModel):
+    outcome: Literal["accepted", "corrected"]
+    case_id: int | None
 
 
 def get_connection() -> Iterator[psycopg.Connection]:
@@ -112,3 +124,16 @@ def create_indication(
     except (GenerationError, OpenAIError) as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_UNAVAILABLE) from error
     return _indication_response(suggested)
+
+
+@app.post("/v1/corrections")
+def create_correction(request: CorrectionRequest, connection: Connection) -> CorrectionResponse:
+    review = Review(
+        suggestion_id=request.suggestion_id,
+        obfs=frozenset(request.obfs),
+        reviewer=request.reviewer,
+    )
+    case = review_suggestion(connection, review)
+    if case is None:
+        return CorrectionResponse(outcome="accepted", case_id=None)
+    return CorrectionResponse(outcome="corrected", case_id=int(case.case_id))
