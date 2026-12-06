@@ -41,7 +41,7 @@ class NothingToRevertError(LookupError):
 class RulingConflictError(ValueError):
     def __init__(self, cases: list[Case]) -> None:
         case_ids = [case.case_id for case in cases]
-        super().__init__(f"confirm one of the active cases with the same ruling: {case_ids}")
+        super().__init__(f"the confirmation must name one of these conflicting cases: {case_ids}")
         self.cases = cases
 
 
@@ -231,13 +231,10 @@ def _refuse_unknown_obfs(connection: psycopg.Connection, obfs: frozenset[str]) -
         raise UnknownObfError(f"OBFs outside the catalog: {unknown}")
 
 
-def _superseded_case_ids(connection: psycopg.Connection, correction: Correction) -> list[int]:
-    conflicts = _conflicting_cases(connection, correction)
-    conflict_ids = [int(case.case_id) for case in conflicts]
-    confirmation = correction.supersedes_case_id
+def _refuse_unconfirmed_conflict(conflicts: list[Case], confirmation: int | None) -> None:
+    conflict_ids = {int(case.case_id) for case in conflicts}
     if (conflicts or confirmation is not None) and confirmation not in conflict_ids:
         raise RulingConflictError(conflicts)
-    return conflict_ids
 
 
 def save_correction(connection: psycopg.Connection, correction: Correction) -> Case:
@@ -251,7 +248,8 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
     with connection.transaction():
         _refuse_missing_or_blocked_lawsuit(connection, case.lawsuit)
         _refuse_unknown_obfs(connection, case.obfs)
-        superseded = _superseded_case_ids(connection, correction)
+        conflicts = _conflicting_cases(connection, correction)
+        _refuse_unconfirmed_conflict(conflicts, correction.supersedes_case_id)
         case_id = _insert_case(
             connection,
             case,
@@ -265,7 +263,7 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
             reason="correction",
             author=correction.author,
             added=[case_id],
-            removed=superseded,
+            removed=[int(conflict.case_id) for conflict in conflicts],
         )
     return replace(case, case_id=str(case_id))
 
@@ -274,6 +272,6 @@ def revert_last_version(connection: psycopg.Connection, author: str) -> None:
     with connection.transaction():
         target_id = connection.execute(SELECT_VERSION_TO_REVERT).fetchone()[0]
         if target_id is None:
-            raise NothingToRevertError("every version after the initial load was reverted")
+            raise NothingToRevertError("no version left to revert")
         version_id = connection.execute(INSERT_REVERT_VERSION, (author, target_id)).fetchone()[0]
         connection.execute(INSERT_INVERSE_CHANGES, (version_id, target_id))
