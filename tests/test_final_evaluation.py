@@ -4,6 +4,7 @@ import re
 from contextlib import nullcontext
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from enovaia.config import get_settings
@@ -212,6 +213,36 @@ def test_summary_shows_the_d10_table_the_interval_the_solution_and_the_cost(comm
     assert "Intervalo de 95% do F2 por pares: Modelo 55,6 a 100,0 | Final 55,6 a 100,0" in lines
     assert any(line.startswith("Base: versão 2 | prompt ") for line in lines)
     assert any(line.startswith("Custo: US$ ") for line in lines)
+
+
+TABLES = (
+    "obf",
+    "obf_relation",
+    "base_version",
+    "suggestion",
+    "cases",
+    "case_obf",
+    "base_change",
+    "blocked_lawsuit",
+    "suggestion_precedent",
+    "suggestion_obf",
+)
+
+
+def row_counts(connection) -> dict[str, int]:
+    return {
+        table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in TABLES
+    }
+
+
+def test_the_command_writes_nothing_and_its_transaction_refuses_writes(command):
+    before = row_counts(command)
+
+    main(["--workers", "2"])
+
+    assert row_counts(command) == before
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+        command.execute("INSERT INTO blocked_lawsuit (lawsuit) VALUES ('1')")
 
 
 def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(

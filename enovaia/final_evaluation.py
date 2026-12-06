@@ -31,6 +31,7 @@ PROG = "python -m enovaia.final_evaluation"
 USES_FILE = "final-evaluation-uses.jsonl"
 SEED = 7
 RESAMPLES = 2000
+READ_ONLY = "SET TRANSACTION READ ONLY"
 STOPPED = (
     "Avaliação final parada: a base ativa tem casos com o processo ou o texto de um caso de "
     "teste. Nada foi medido nem registrado."
@@ -123,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     llm = LlmClient.from_settings(settings)
     evaluated_at = datetime.now(UTC)
     with psycopg.connect(settings.database_url) as connection:
+        connection.execute(READ_ONLY)
         _refuse_test_cases_in_base(connection, test_cases)
         base = ActiveBase().snapshot(connection)
     outcomes = measure(test_cases, base.search, base.catalog, llm, arguments.workers)
