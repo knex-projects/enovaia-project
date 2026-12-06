@@ -1,10 +1,13 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from random import Random
+from statistics import quantiles
 
 from enovaia.indication import PAIRS
 
 BETA = 2
 FREQUENT_OBFS = frozenset({"692", "208", "209", "687"})
+INTERVAL_CUTS = 40
 
 
 @dataclass(frozen=True)
@@ -79,13 +82,17 @@ def _less_frequent(obfs: frozenset[str]) -> frozenset[str]:
     return obfs - FREQUENT_OBFS
 
 
+def _f2_pairs(results: Sequence[CaseResult]) -> float:
+    return _f2(_counts(results, collapse_pairs))
+
+
 def summarize(results: Sequence[CaseResult]) -> Metrics:
     counts = _counts(results)
     less_frequent = _counts(results, _less_frequent)
     return Metrics(
         cases=len(results),
         f2=_f2(counts),
-        f2_pairs=_f2(_counts(results, collapse_pairs)),
+        f2_pairs=_f2_pairs(results),
         coverage=_ratio(counts.hits, counts.hits + counts.missed),
         precision=_ratio(counts.hits, counts.hits + counts.wrong),
         exact_rate=_ratio(sum(result.gold == result.predicted for result in results), len(results)),
@@ -94,3 +101,17 @@ def summarize(results: Sequence[CaseResult]) -> Metrics:
         less_frequent_found=less_frequent.hits,
         abstained=sum(result.abstained for result in results),
     )
+
+
+def _resampled(lawsuits: Sequence[Sequence[CaseResult]], generator: Random) -> list[CaseResult]:
+    drawn = generator.choices(lawsuits, k=len(lawsuits))
+    return [result for lawsuit in drawn for result in lawsuit]
+
+
+def f2_pairs_interval(
+    lawsuits: Sequence[Sequence[CaseResult]], resamples: int, seed: int
+) -> tuple[float, float]:
+    generator = Random(seed)
+    values = [_f2_pairs(_resampled(lawsuits, generator)) for _ in range(resamples)]
+    cut_points = quantiles(values, n=INTERVAL_CUTS, method="inclusive")
+    return cut_points[0], cut_points[-1]
