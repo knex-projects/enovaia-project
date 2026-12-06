@@ -23,10 +23,6 @@ DEFAULT_WORKERS = 8
 LABEL_WIDTH = 20
 COLUMN_WIDTH = 10
 MISSING = "-"
-ANSWER_COLUMNS: dict[str, Callable[[CaseOutcome], frozenset[str]]] = {
-    "model_answer": attrgetter("model_answer"),
-    "final_answer": attrgetter("final_answer"),
-}
 
 
 @dataclass(frozen=True)
@@ -46,6 +42,12 @@ class CaseOutcome:
     @property
     def abstained(self) -> bool:
         return self.checked is not None and self.checked.abstained
+
+
+ANSWER_COLUMNS: dict[str, Callable[[CaseOutcome], frozenset[str]]] = {
+    "model_answer": attrgetter("model_answer"),
+    "final_answer": attrgetter("final_answer"),
+}
 
 
 def _catalog_codes(answer: ModelAnswer, catalog: Mapping[str, CatalogEntry]) -> frozenset[str]:
