@@ -91,6 +91,13 @@ def _metrics(
     return asdict(summarize(results))
 
 
+def build_metrics(outcomes: Sequence[CaseOutcome]) -> dict:
+    return {
+        "model_answer": _metrics(outcomes, attrgetter("model_answer")),
+        "final_answer": _metrics(outcomes, attrgetter("final_answer")),
+    }
+
+
 def _case_row(outcome: CaseOutcome) -> dict:
     return {
         "case_id": outcome.case.case_id,
@@ -117,10 +124,7 @@ def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datet
         "date": measured_at.isoformat(timespec="seconds"),
         "model": model,
         "cases": [_case_row(outcome) for outcome in outcomes],
-        "metrics": {
-            "model_answer": _metrics(outcomes, attrgetter("model_answer")),
-            "final_answer": _metrics(outcomes, attrgetter("final_answer")),
-        },
+        "metrics": build_metrics(outcomes),
         "failures": [
             {"case_id": outcome.case.case_id, "error": outcome.error}
             for outcome in outcomes

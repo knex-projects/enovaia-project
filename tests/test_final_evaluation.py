@@ -1,3 +1,4 @@
+import json
 import re
 from contextlib import nullcontext
 from pathlib import Path
@@ -135,6 +136,37 @@ def test_active_case_with_a_test_lawsuit_or_ruling_stops_the_command_before_the_
     assert f"Caso ativo {both}: mesmo processo e mesmo texto" in message.splitlines()
     assert llm.inputs == []
     assert not Path("results").exists()
+
+
+USES_PATH = Path("results") / "final-evaluation-uses.jsonl"
+
+
+def recorded_uses() -> list[dict]:
+    return [json.loads(line) for line in USES_PATH.read_text(encoding="utf-8").splitlines()]
+
+
+def test_each_measurement_appends_one_use_and_the_summary_counts_the_uses(command, capsys):
+    main(["--workers", "2"])
+    first_summary = capsys.readouterr().out
+    main(["--workers", "2"])
+    second_summary = capsys.readouterr().out
+
+    assert len(recorded_uses()) == 2
+    assert "Uso 1 do conjunto de teste" in first_summary
+    assert "Uso 2 do conjunto de teste" in second_summary
+    assert f"Registro: {USES_PATH}" in second_summary
+
+
+def test_use_records_the_d10_metrics_before_and_after_the_check(command):
+    main(["--workers", "2"])
+
+    [use] = recorded_uses()
+    model, final = use["metrics"]["model_answer"], use["metrics"]["final_answer"]
+    assert model["cases"] == final["cases"] == 3
+    assert model["coverage"] == pytest.approx(3 / 4)
+    assert final["coverage"] == pytest.approx(1.0)
+    assert final["f2_pairs"] == pytest.approx(1.0)
+    assert final["less_frequent_found"] == final["less_frequent_gold"] == 2
 
 
 def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(
