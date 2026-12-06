@@ -66,6 +66,12 @@ uv run python -m enovaia.seed
 - Dos casos de teste, grava só o número do processo, na lista de processos bloqueados. O texto deles não é lido.
 - Tudo numa transação só. Num banco que já tem as tabelas, o comando para com erro e não grava nada.
 
+Depois da carga, a base só muda por versões novas, e nenhum caso gravado é alterado nem apagado:
+
+- **Correção do analista:** entra na hora como caso novo, numa versão de motivo `correction`. É recusada sem número de processo, com processo bloqueado ou com código fora do catálogo.
+- **Conflito:** se um caso ativo tem o mesmo texto e outras OBFs, a correção é recusada com um aviso. Confirmada, a mesma versão tira o caso antigo da busca.
+- **Reversão:** desfaz a última versão ainda não desfeita, com as mudanças inversas. Repetida, volta mais um passo.
+
 Os testes do banco rodam num esquema próprio, desfeito ao fim de cada teste, e não mexem na carga gravada.
 
 ## Como contribuir
