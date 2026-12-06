@@ -3,15 +3,18 @@ from functools import lru_cache
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
+from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
 from enovaia.config import get_settings
-from enovaia.generation.llm import LlmClient
+from enovaia.generation.llm import GenerationError, LlmClient
 from enovaia.indication import Band, Indication, Suggestion
 from enovaia.suggestions import ActiveBase, Suggested, suggest
 
 app = FastAPI(title="enovaia")
+
+LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -104,5 +107,8 @@ def health() -> dict[str, str]:
 def create_indication(
     request: IndicationRequest, connection: Connection, llm: Llm, active_base: Base
 ) -> IndicationResponse:
-    suggested = suggest(connection, active_base, llm, request.ruling, request.lawsuit)
+    try:
+        suggested = suggest(connection, active_base, llm, request.ruling, request.lawsuit)
+    except (GenerationError, OpenAIError) as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_UNAVAILABLE) from error
     return _indication_response(suggested)

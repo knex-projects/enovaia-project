@@ -192,3 +192,15 @@ def test_indication_records_indicated_obfs_and_suggestions_to_check(client, base
         ),
         ("692", "to_check", None, None, 3, None, None),
     ]
+
+
+def suggestion_count(connection) -> int:
+    return connection.execute("SELECT count(*) FROM suggestion").fetchone()[0]
+
+
+@pytest.mark.parametrize("llm", [FakeLlm(answer=None)])
+def test_llm_failure_answers_503_and_saves_nothing(client, base, llm):
+    response = client.post("/v1/indications", json={"ruling": RULING})
+
+    assert response.status_code == 503
+    assert suggestion_count(base) == 0
