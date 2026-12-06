@@ -67,7 +67,7 @@ INSERT_CHANGE = "INSERT INTO base_change (version_id, case_id, action) VALUES (%
 SELECT_VERSION_TO_REVERT = """
     SELECT max(id)
     FROM base_version
-    WHERE reason <> 'revert'
+    WHERE reason NOT IN ('seed', 'revert')
         AND NOT EXISTS (
             SELECT 1
             FROM base_version AS reverting
@@ -274,6 +274,6 @@ def revert_last_version(connection: psycopg.Connection, author: str) -> None:
     with connection.transaction():
         target_id = connection.execute(SELECT_VERSION_TO_REVERT).fetchone()[0]
         if target_id is None:
-            raise NothingToRevertError("every version has already been reverted")
+            raise NothingToRevertError("every version after the initial load was reverted")
         version_id = connection.execute(INSERT_REVERT_VERSION, (author, target_id)).fetchone()[0]
         connection.execute(INSERT_INVERSE_CHANGES, (version_id, target_id))

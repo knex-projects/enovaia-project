@@ -294,8 +294,10 @@ def test_reverting_a_confirmed_conflict_brings_the_old_case_back(seeded):
     assert load_active_cases(seeded) == before
 
 
-def test_revert_without_a_version_to_undo_is_refused_and_saves_nothing(base):
-    with pytest.raises(NothingToRevertError):
-        revert_last_version(base, author="Bruno")
+def test_revert_never_undoes_the_initial_load(seeded):
+    before = saved_rows(seeded)
 
-    assert saved_rows(base) == (0, 0)
+    with pytest.raises(NothingToRevertError):
+        revert_last_version(seeded, author="Bruno")
+
+    assert saved_rows(seeded) == before
