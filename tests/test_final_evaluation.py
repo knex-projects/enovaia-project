@@ -1,5 +1,6 @@
 import re
 from contextlib import nullcontext
+from pathlib import Path
 
 import pytest
 
@@ -107,6 +108,33 @@ def command(base, llm, write_data_files, tmp_path, monkeypatch):
 
 def precedents_shown(user_input: str) -> str:
     return user_input.split(NEW_RULING_HEADER)[0]
+
+
+def add_active_cases(connection, cases: list[Case]) -> list[int]:
+    case_ids = save_cases(connection, cases, source="seed", author="energisa")
+    save_version(connection, reason="batch", author="energisa", added=case_ids)
+    return case_ids
+
+
+def test_active_case_with_a_test_lawsuit_or_ruling_stops_the_command_before_the_llm(command, llm):
+    same_lawsuit, same_ruling, both = add_active_cases(
+        command,
+        [
+            Case("", "00003010020248120001", "Liminar", "Outro texto qualquer.", frozenset()),
+            Case("", "999", "Sentença", "  PAGUE a multa   fixada. ", frozenset({"617"})),
+            Case("", "00003020020248120001", "Sentença", "Pague a multa vencida.", frozenset()),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--workers", "2"])
+
+    message = str(stopped.value)
+    assert f"Caso ativo {same_lawsuit}: mesmo processo" in message.splitlines()
+    assert f"Caso ativo {same_ruling}: mesmo texto" in message.splitlines()
+    assert f"Caso ativo {both}: mesmo processo e mesmo texto" in message.splitlines()
+    assert llm.inputs == []
+    assert not Path("results").exists()
 
 
 def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(

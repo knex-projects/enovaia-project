@@ -64,6 +64,13 @@ class NothingToRevertError(LookupError):
     pass
 
 
+@dataclass(frozen=True)
+class ActiveCaseMatch:
+    case_id: int
+    same_lawsuit: bool
+    same_ruling: bool
+
+
 class RulingConflictError(ValueError):
     def __init__(self, cases: list[Case]) -> None:
         case_ids = [case.case_id for case in cases]
@@ -177,6 +184,12 @@ SELECT_ACTIVE_CASES = f"{SELECT_ACTIVE_CASE_ROWS} {ORDER_BY_CASE}"
 SELECT_ACTIVE_CASES_BY_HASH = (
     f"{SELECT_ACTIVE_CASE_ROWS} WHERE active_cases.ruling_hash = %s {ORDER_BY_CASE}"
 )
+SELECT_ACTIVE_CASE_MATCHES = """
+    SELECT id, lawsuit = ANY(%(lawsuits)s), ruling_hash = ANY(%(ruling_hashes)s)
+    FROM active_cases
+    WHERE lawsuit = ANY(%(lawsuits)s) OR ruling_hash = ANY(%(ruling_hashes)s)
+    ORDER BY id
+"""
 
 
 def create_schema(connection: psycopg.Connection) -> None:
@@ -289,6 +302,14 @@ def _cases_from_rows(rows: Sequence[tuple]) -> list[Case]:
 
 def load_active_cases(connection: psycopg.Connection) -> list[Case]:
     return _cases_from_rows(connection.execute(SELECT_ACTIVE_CASES).fetchall())
+
+
+def find_active_case_matches(
+    connection: psycopg.Connection, lawsuits: Collection[str], ruling_hashes: Collection[str]
+) -> list[ActiveCaseMatch]:
+    parameters = {"lawsuits": list(lawsuits), "ruling_hashes": list(ruling_hashes)}
+    rows = connection.execute(SELECT_ACTIVE_CASE_MATCHES, parameters).fetchall()
+    return [ActiveCaseMatch(*row) for row in rows]
 
 
 def _conflicting_cases(connection: psycopg.Connection, correction: Correction) -> list[Case]:
