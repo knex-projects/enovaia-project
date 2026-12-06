@@ -19,10 +19,13 @@ from enovaia.measure import (
     build_usage,
     case_results,
     measure,
+    metrics_lines,
     parse_arguments,
+    points,
+    usage_lines,
 )
 from enovaia.ruling_hash import ruling_hash
-from enovaia.suggestions import ActiveBase
+from enovaia.suggestions import ActiveBase, BaseSnapshot
 
 PROG = "python -m enovaia.final_evaluation"
 USES_FILE = "final-evaluation-uses.jsonl"
@@ -67,11 +70,50 @@ def _f2_pairs_intervals(outcomes: Sequence[CaseOutcome]) -> dict:
     }
 
 
+def build_record(
+    outcomes: Sequence[CaseOutcome], base: BaseSnapshot, model: str, evaluated_at: datetime
+) -> dict:
+    return {
+        "date": evaluated_at.isoformat(timespec="seconds"),
+        "model": model,
+        "prompt_hash": base.prompt_hash,
+        "base_version_id": base.version_id,
+        "cases": len(outcomes),
+        "failures": sum(outcome.error is not None for outcome in outcomes),
+        "metrics": build_metrics(outcomes),
+        "seed": SEED,
+        "resamples": RESAMPLES,
+        "f2_pairs_interval_95": _f2_pairs_intervals(outcomes),
+        **build_usage(outcomes, model),
+    }
+
+
 def append_use(record: dict, path: Path) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="\n") as uses:
         uses.write(json.dumps(record, ensure_ascii=False) + "\n")
     return len(path.read_text(encoding="utf-8").splitlines())
+
+
+def _interval(bounds: Sequence[float]) -> str:
+    low, high = bounds
+    return f"{points(low)} a {points(high)}"
+
+
+def format_summary(record: dict, uses: int, uses_path: Path) -> str:
+    intervals = record["f2_pairs_interval_95"]
+    lines = [
+        f"Avaliação final de {record['date']} com {record['model']}",
+        *metrics_lines(record["metrics"], record["failures"]),
+        f"Intervalo de 95% do F2 por pares: Modelo {_interval(intervals['model_answer'])} "
+        f"| Final {_interval(intervals['final_answer'])}",
+        "",
+        f"Base: versão {record['base_version_id']} | prompt {record['prompt_hash'][:12]} "
+        f"| semente {record['seed']} com {record['resamples']} reamostragens dos processos",
+        *usage_lines(record),
+        f"Uso {uses} do conjunto de teste. Registro: {uses_path}",
+    ]
+    return "\n".join(lines)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -84,22 +126,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         _refuse_test_cases_in_base(connection, test_cases)
         base = ActiveBase().snapshot(connection)
     outcomes = measure(test_cases, base.search, base.catalog, llm, arguments.workers)
-    record = {
-        "date": evaluated_at.isoformat(timespec="seconds"),
-        "model": llm.model,
-        "prompt_hash": base.prompt_hash,
-        "base_version_id": base.version_id,
-        "cases": len(outcomes),
-        "failures": sum(outcome.error is not None for outcome in outcomes),
-        "metrics": build_metrics(outcomes),
-        "seed": SEED,
-        "resamples": RESAMPLES,
-        "f2_pairs_interval_95": _f2_pairs_intervals(outcomes),
-        **build_usage(outcomes, llm.model),
-    }
+    record = build_record(outcomes, base, llm.model, evaluated_at)
     uses_path = RESULTS_DIR / USES_FILE
     uses = append_use(record, uses_path)
-    print(f"Uso {uses} do conjunto de teste. Registro: {uses_path}")
+    print(format_summary(record, uses, uses_path))
 
 
 if __name__ == "__main__":

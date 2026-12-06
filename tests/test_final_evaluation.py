@@ -200,6 +200,20 @@ def test_use_records_the_f2_pairs_interval_with_its_seed_and_the_same_seed_repea
         assert low < first["metrics"][column]["f2_pairs"] <= high
 
 
+def test_summary_shows_the_d10_table_the_interval_the_solution_and_the_cost(command, llm, capsys):
+    llm.answers = {"Religue": ["208"], "fixada": ["617"]}
+
+    main(["--workers", "2"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("Avaliação final de ")
+    assert "Casos: 3 | falhas: 1 | abstenções: 0" in lines
+    assert ["Cobertura", "50,0%", "75,0%"] in [line.split() for line in lines]
+    assert "Intervalo de 95% do F2 por pares: Modelo 55,6 a 100,0 | Final 55,6 a 100,0" in lines
+    assert any(line.startswith("Base: versão 2 | prompt ") for line in lines)
+    assert any(line.startswith("Custo: US$ ") for line in lines)
+
+
 def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(
     command, llm
 ):

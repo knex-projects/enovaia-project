@@ -159,12 +159,12 @@ def _number(value: float | None, digits: int, scale: int = 1) -> str:
     return MISSING if value is None else f"{value * scale:.{digits}f}".replace(".", ",")
 
 
-def _points(value: float | None) -> str:
+def points(value: float | None) -> str:
     return _number(value, 1, scale=100)
 
 
 def _percent(value: float | None) -> str:
-    return MISSING if value is None else f"{_points(value)}%"
+    return MISSING if value is None else f"{points(value)}%"
 
 
 def _per_case(value: float | None) -> str:
@@ -172,8 +172,8 @@ def _per_case(value: float | None) -> str:
 
 
 METRIC_ROWS: tuple[tuple[str, str, Callable[[float | None], str]], ...] = (
-    ("F2 por pares", "f2_pairs", _points),
-    ("F2", "f2", _points),
+    ("F2 por pares", "f2_pairs", points),
+    ("F2", "f2", points),
     ("Cobertura", "coverage", _percent),
     ("Precisão", "precision", _percent),
     ("Acerto exato", "exact_rate", _percent),
@@ -189,22 +189,33 @@ def _less_frequent_found(metrics: dict) -> str:
     return f"{metrics['less_frequent_found']} de {metrics['less_frequent_gold']}"
 
 
-def format_summary(report: dict, report_path: Path) -> str:
-    model, final = report["metrics"]["model_answer"], report["metrics"]["final_answer"]
-    tokens = report["tokens"]
-    cost = report["cost_dollars"]
-    lines = [
-        f"Medição de {report['date']} com {report['model']}",
-        f"Casos: {model['cases']} | falhas: {len(report['failures'])} "
-        f"| abstenções: {model['abstained']}",
+def metrics_lines(metrics: dict, failures: int) -> list[str]:
+    model, final = metrics["model_answer"], metrics["final_answer"]
+    return [
+        f"Casos: {model['cases']} | falhas: {failures} | abstenções: {model['abstained']}",
         "",
         _row("", "Modelo", "Final"),
         *(_row(label, show(model[key]), show(final[key])) for label, key, show in METRIC_ROWS),
         _row("Menos frequentes", _less_frequent_found(model), _less_frequent_found(final)),
-        "",
+    ]
+
+
+def usage_lines(report: dict) -> list[str]:
+    tokens = report["tokens"]
+    cost = report["cost_dollars"]
+    return [
         f"Tokens: {tokens['input_tokens']} de entrada ({tokens['cached_input_tokens']} em cache), "
         f"{tokens['output_tokens']} de saída",
         f"Custo: US$ {_number(cost, 4)}" if cost is not None else "Custo: sem preço para o modelo",
+    ]
+
+
+def format_summary(report: dict, report_path: Path) -> str:
+    lines = [
+        f"Medição de {report['date']} com {report['model']}",
+        *metrics_lines(report["metrics"], len(report["failures"])),
+        "",
+        *usage_lines(report),
         f"Relatório: {report_path}",
     ]
     return "\n".join(lines)
