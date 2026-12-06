@@ -1,8 +1,108 @@
-from fastapi import FastAPI
+from collections.abc import Iterator
+from functools import lru_cache
+from typing import Annotated
+
+import psycopg
+from fastapi import Depends, FastAPI
+from pydantic import BaseModel, StringConstraints
+
+from enovaia.config import get_settings
+from enovaia.generation.llm import LlmClient
+from enovaia.indication import Band, Indication, Suggestion
+from enovaia.suggestions import ActiveBase, Suggested, suggest
 
 app = FastAPI(title="enovaia")
+
+NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class IndicationRequest(BaseModel):
+    ruling: NonBlankText
+    lawsuit: str | None = None
+
+
+class IndicatedObf(BaseModel):
+    code: str
+    description: str
+    justification: str
+    band: Band
+    votes: int
+    excerpt: str | None
+
+
+class ObfToCheck(BaseModel):
+    code: str
+    description: str
+    votes: int
+
+
+class IndicationResponse(BaseModel):
+    suggestion_id: int
+    indications: list[IndicatedObf]
+    suggestions_to_check: list[ObfToCheck]
+    abstained: bool
+    abstention_reason: str | None
+    base_version_id: int
+    model: str
+
+
+def get_connection() -> Iterator[psycopg.Connection]:
+    with psycopg.connect(get_settings().database_url, autocommit=True) as connection:
+        yield connection
+
+
+@lru_cache
+def get_llm() -> LlmClient:
+    return LlmClient.from_settings(get_settings())
+
+
+@lru_cache
+def get_active_base() -> ActiveBase:
+    return ActiveBase()
+
+
+Connection = Annotated[psycopg.Connection, Depends(get_connection)]
+Llm = Annotated[LlmClient, Depends(get_llm)]
+Base = Annotated[ActiveBase, Depends(get_active_base)]
+
+
+def _indicated(indication: Indication) -> IndicatedObf:
+    return IndicatedObf(
+        code=indication.code,
+        description=indication.description,
+        justification=indication.justification,
+        band=indication.band,
+        votes=indication.votes,
+        excerpt=indication.excerpt,
+    )
+
+
+def _to_check(suggestion: Suggestion) -> ObfToCheck:
+    return ObfToCheck(
+        code=suggestion.code, description=suggestion.description, votes=suggestion.votes
+    )
+
+
+def _indication_response(suggested: Suggested) -> IndicationResponse:
+    return IndicationResponse(
+        suggestion_id=suggested.suggestion_id,
+        indications=[_indicated(item) for item in suggested.answer.indications],
+        suggestions_to_check=[_to_check(item) for item in suggested.answer.suggestions_to_check],
+        abstained=suggested.answer.abstained,
+        abstention_reason=suggested.answer.abstention_reason,
+        base_version_id=suggested.base_version_id,
+        model=suggested.model,
+    )
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/v1/indications")
+def create_indication(
+    request: IndicationRequest, connection: Connection, llm: Llm, active_base: Base
+) -> IndicationResponse:
+    suggested = suggest(connection, active_base, llm, request.ruling, request.lawsuit)
+    return _indication_response(suggested)

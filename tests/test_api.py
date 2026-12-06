@@ -1,6 +1,89 @@
+import hashlib
+from collections.abc import Iterator
+
+import pytest
 from fastapi.testclient import TestClient
 
-from enovaia.api import app
+from enovaia.api import app, get_active_base, get_connection, get_llm
+from enovaia.data import Case, CatalogEntry
+from enovaia.database import (
+    create_schema,
+    load_active_cases,
+    save_cases,
+    save_catalog,
+    save_version,
+)
+from enovaia.generation.answer import ModelAnswer, ModelIndication
+from enovaia.generation.llm import GenerationError, Usage
+from enovaia.generation.prompt import build_instructions
+from enovaia.indication import PAIR_JUSTIFICATION
+from enovaia.search.precedents import PrecedentSearch
+from enovaia.suggestions import ActiveBase
+
+CATALOG = {
+    code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
+    for code in ("208", "209", "617", "692")
+}
+
+CASES = [
+    Case("1", "101", "Liminar", "Religue a energia da unidade.", frozenset({"208", "692"})),
+    Case("2", "102", "Liminar", "Religue a energia hoje.", frozenset({"208", "692"})),
+    Case("3", "103", "Liminar", "Religue a energia agora.", frozenset({"208", "692"})),
+    Case("4", "104", "Sentença", "Pague a multa diária.", frozenset({"617"})),
+    Case("5", "105", "Sentença", "Intime-se a ré.", frozenset({"617"})),
+]
+
+RULING = "Religue a energia da autora."
+RECONNECTION = ModelAnswer(
+    orders=["Religar a energia"],
+    indications=[
+        ModelIndication(
+            code="208", justification="Manda religar.", confidence=90, excerpt="Religue a energia"
+        )
+    ],
+    abstained=False,
+    abstention_reason=None,
+)
+
+
+class FakeLlm:
+    model = "gpt-6-luna"
+
+    def __init__(self, answer: ModelAnswer | None = RECONNECTION) -> None:
+        self.answer = answer
+        self.inputs: list[str] = []
+
+    def generate(self, instructions: str, user_input: str) -> tuple[ModelAnswer, Usage]:
+        self.inputs.append(user_input)
+        if self.answer is None:
+            raise GenerationError("no structured answer (status incomplete)")
+        return self.answer, Usage("gpt-6-luna-2026-11-01", 1000, 400, 200)
+
+
+@pytest.fixture
+def base(connection):
+    create_schema(connection)
+    save_catalog(connection, CATALOG, pairs=(), exclusions=())
+    case_ids = save_cases(connection, CASES, source="seed", author="energisa")
+    save_version(connection, reason="seed", author="energisa", added=case_ids)
+    return connection
+
+
+@pytest.fixture
+def llm() -> FakeLlm:
+    return FakeLlm()
+
+
+@pytest.fixture
+def client(base, llm) -> Iterator[TestClient]:
+    active_base = ActiveBase()
+    app.dependency_overrides = {
+        get_connection: lambda: base,
+        get_llm: lambda: llm,
+        get_active_base: lambda: active_base,
+    }
+    yield TestClient(app)
+    app.dependency_overrides = {}
 
 
 def test_health_returns_ok():
@@ -8,3 +91,104 @@ def test_health_returns_ok():
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_indication_returns_the_checked_obfs_with_band_votes_and_suggestions_to_check(client):
+    response = client.post("/v1/indications", json={"ruling": RULING, "lawsuit": "999"})
+
+    assert response.status_code == 200
+    body = response.json()
+    indications = {item.pop("code"): item for item in body["indications"]}
+    assert indications["208"] == {
+        "description": "Descrição da 208",
+        "justification": "Manda religar.",
+        "band": "medium",
+        "votes": 3,
+        "excerpt": "Religue a energia",
+    }
+    assert indications["209"]["band"] == "low"
+    assert body["suggestions_to_check"] == [
+        {"code": "692", "description": "Descrição da 692", "votes": 3}
+    ]
+    assert body["abstained"] is False
+    assert body["abstention_reason"] is None
+    assert body["base_version_id"] == 1
+    assert body["model"] == "gpt-6-luna"
+    assert isinstance(body["suggestion_id"], int)
+
+
+def indicate(client: TestClient, ruling: str = RULING, lawsuit: str | None = "999") -> int:
+    response = client.post("/v1/indications", json={"ruling": ruling, "lawsuit": lawsuit})
+    assert response.status_code == 200
+    return response.json()["suggestion_id"]
+
+
+def test_indication_records_the_suggestion_with_version_model_prompt_tokens_cost_and_time(
+    client, base
+):
+    suggestion_id = indicate(client, lawsuit="0000999-00.2025")
+
+    row = base.execute(
+        "SELECT ruling, lawsuit, base_version_id, model, prompt_hash, abstained,"
+        " abstention_reason, input_tokens, output_tokens, cost_usd, latency_ms, outcome"
+        " FROM suggestion WHERE id = %s",
+        (suggestion_id,),
+    ).fetchone()
+
+    prompt_hash = hashlib.sha256(build_instructions(CATALOG).encode()).hexdigest()
+    assert row[:9] == (
+        RULING,
+        "0000999002025",
+        1,
+        "gpt-6-luna",
+        prompt_hash,
+        False,
+        None,
+        1000,
+        200,
+    )
+    assert float(row[9]) == pytest.approx((600 * 0.10 + 400 * 0.01 + 200 * 0.50) / 1e6)
+    assert row[10] >= 0
+    assert row[11] is None
+
+
+def test_indication_records_the_five_precedents_with_rank_and_slot(client, base):
+    expected = PrecedentSearch(load_active_cases(base), CATALOG).select_slotted_precedents(
+        RULING, "999"
+    )
+
+    suggestion_id = indicate(client)
+
+    rows = base.execute(
+        "SELECT case_id, rank, slot FROM suggestion_precedent"
+        " WHERE suggestion_id = %s ORDER BY rank",
+        (suggestion_id,),
+    ).fetchall()
+    assert len(rows) == 5
+    assert rows == [
+        (int(precedent.case.case_id), rank, precedent.slot.value)
+        for rank, precedent in enumerate(expected, start=1)
+    ]
+
+
+def test_indication_records_indicated_obfs_and_suggestions_to_check(client, base):
+    suggestion_id = indicate(client)
+
+    rows = base.execute(
+        "SELECT obf_code, kind, justification, excerpt, votes, band, declared_confidence"
+        " FROM suggestion_obf WHERE suggestion_id = %s ORDER BY obf_code",
+        (suggestion_id,),
+    ).fetchall()
+    assert rows == [
+        ("208", "indicated", "Manda religar.", "Religue a energia", 3, "medium", 90),
+        (
+            "209",
+            "indicated",
+            PAIR_JUSTIFICATION.format(code="208"),
+            "Religue a energia",
+            0,
+            "low",
+            None,
+        ),
+        ("692", "to_check", None, None, 3, None, None),
+    ]

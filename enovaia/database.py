@@ -7,7 +7,9 @@ from pathlib import Path
 import psycopg
 
 from enovaia.data import Case, CatalogEntry, normalize_lawsuit
+from enovaia.indication import CheckedAnswer
 from enovaia.ruling_hash import ruling_hash
+from enovaia.search.precedents import Precedent
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -20,6 +22,21 @@ class Correction:
     obfs: frozenset[str]
     author: str
     supersedes_case_id: int | None = None
+
+
+@dataclass(frozen=True)
+class NewSuggestion:
+    ruling: str
+    lawsuit: str | None
+    base_version_id: int
+    model: str
+    prompt_hash: str
+    precedents: Sequence[Precedent]
+    answer: CheckedAnswer
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float | None
+    latency_ms: int
 
 
 class MissingLawsuitError(ValueError):
@@ -89,6 +106,41 @@ INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
 SELECT_OBF_CODES = "SELECT code FROM obf"
 SELECT_OBF_CATALOG = "SELECT code, description, guidance FROM obf ORDER BY position"
+SELECT_CURRENT_VERSION = "SELECT max(id) FROM base_version"
+INSERT_SUGGESTION = """
+    INSERT INTO suggestion (
+        ruling,
+        lawsuit,
+        base_version_id,
+        model,
+        prompt_hash,
+        abstained,
+        abstention_reason,
+        input_tokens,
+        output_tokens,
+        cost_usd,
+        latency_ms
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    RETURNING id
+"""
+INSERT_SUGGESTION_PRECEDENT = """
+    INSERT INTO suggestion_precedent (suggestion_id, case_id, rank, slot)
+    VALUES (%s, %s, %s, %s)
+"""
+INSERT_SUGGESTION_OBF = """
+    INSERT INTO suggestion_obf (
+        suggestion_id,
+        obf_code,
+        kind,
+        justification,
+        excerpt,
+        votes,
+        band,
+        declared_confidence
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+"""
 SELECT_ACTIVE_CASE_ROWS = """
     SELECT
         active_cases.id,
@@ -281,3 +333,63 @@ def revert_last_version(connection: psycopg.Connection, author: str) -> None:
             raise NothingToRevertError("no version left to revert")
         version_id = connection.execute(INSERT_REVERT_VERSION, (author, target_id)).fetchone()[0]
         connection.execute(INSERT_INVERSE_CHANGES, (version_id, target_id))
+
+
+def current_version_id(connection: psycopg.Connection) -> int | None:
+    return connection.execute(SELECT_CURRENT_VERSION).fetchone()[0]
+
+
+def _precedent_rows(suggestion_id: int, precedents: Sequence[Precedent]) -> list[tuple]:
+    return [
+        (suggestion_id, int(precedent.case.case_id), rank, precedent.slot.value)
+        for rank, precedent in enumerate(precedents, start=1)
+    ]
+
+
+def _obf_rows(suggestion_id: int, answer: CheckedAnswer) -> list[tuple]:
+    indicated = [
+        (
+            suggestion_id,
+            item.code,
+            "indicated",
+            item.justification,
+            item.excerpt,
+            item.votes,
+            item.band.value,
+            item.confidence,
+        )
+        for item in answer.indications
+    ]
+    to_check = [
+        (suggestion_id, item.code, "to_check", None, None, item.votes, None, None)
+        for item in answer.suggestions_to_check
+    ]
+    return indicated + to_check
+
+
+def save_suggestion(connection: psycopg.Connection, suggestion: NewSuggestion) -> int:
+    with connection.transaction():
+        row = connection.execute(
+            INSERT_SUGGESTION,
+            (
+                suggestion.ruling,
+                suggestion.lawsuit,
+                suggestion.base_version_id,
+                suggestion.model,
+                suggestion.prompt_hash,
+                suggestion.answer.abstained,
+                suggestion.answer.abstention_reason,
+                suggestion.input_tokens,
+                suggestion.output_tokens,
+                suggestion.cost_usd,
+                suggestion.latency_ms,
+            ),
+        ).fetchone()
+        suggestion_id = row[0]
+        _insert_many(
+            connection,
+            INSERT_SUGGESTION_PRECEDENT,
+            _precedent_rows(suggestion_id, suggestion.precedents),
+        )
+        _insert_many(connection, INSERT_SUGGESTION_OBF, _obf_rows(suggestion_id, suggestion.answer))
+    return suggestion_id
