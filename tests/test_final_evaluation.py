@@ -1,0 +1,123 @@
+import re
+from contextlib import nullcontext
+
+import pytest
+
+from enovaia.config import get_settings
+from enovaia.data import Case, CatalogEntry
+from enovaia.database import create_schema, save_cases, save_catalog, save_version
+from enovaia.final_evaluation import main
+from enovaia.generation.answer import ModelAnswer, ModelIndication
+from enovaia.generation.llm import GenerationError, LlmClient, Usage
+from enovaia.generation.prompt import NEW_RULING_HEADER
+from enovaia.indication import PAIRS
+
+CATALOG = {
+    code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
+    for code in ("208", "209", "617", "692")
+}
+
+RETIRED_RULING = "Religue a energia conforme o texto retirado da busca."
+
+BASE_CASES = [
+    Case("1", "101", "Liminar", "Religue a energia da unidade.", frozenset({"208", "692"})),
+    Case("2", "102", "Liminar", "Religue a energia hoje.", frozenset({"208", "209"})),
+    Case("3", "103", "Liminar", "Religue a energia agora.", frozenset({"208", "692"})),
+    Case("4", "104", "Sentença", "Pague a multa diária.", frozenset({"617"})),
+    Case("5", "105", "Sentença", "Intime-se a ré da multa.", frozenset({"617"})),
+    Case("6", "106", "Liminar", RETIRED_RULING, frozenset({"692"})),
+]
+
+DEV_SPREADSHEET_MARK = "Planilha de desenvolvimento"
+
+CATALOG_ROWS = [
+    ("Código", "Descrição", "Detalhamento"),
+    *((int(entry.code), entry.description, entry.guidance) for entry in CATALOG.values()),
+]
+
+LABELED_ROWS = [
+    ("ID", "Processo", "Tipo", "Dispositivo", "Indicação"),
+    (1, "0000101-00.2024.8.12.0001", "Liminar", f"{DEV_SPREADSHEET_MARK}: religue.", "208"),
+    (2, "0000102-00.2024.8.12.0001", "Sentença", f"{DEV_SPREADSHEET_MARK}: multa.", "617"),
+    (31, "0000301-00.2024.8.12.0001", "Liminar", "Religue a energia da autora.", "208\n209"),
+    (32, "0000302-00.2024.8.12.0001", "Sentença", "Pague a multa fixada.", "617"),
+    (33, "0000302-00.2024.8.12.0001", "Sentença", "Pague a multa vencida.", "617"),
+]
+
+SPLIT = {"seed": 42, "test_share": 0.3, "dev": ["1", "2"], "test": ["31", "32", "33"]}
+
+TEST_RULINGS = ("Religue a energia da autora.", "Pague a multa fixada.", "Pague a multa vencida.")
+
+
+class FakeLlm:
+    model = "gpt-6-luna"
+
+    def __init__(self, answers: dict[str, list[str]]) -> None:
+        self.answers = answers
+        self.inputs: list[str] = []
+
+    def generate(self, instructions: str, user_input: str) -> tuple[ModelAnswer, Usage]:
+        self.inputs.append(user_input)
+        ruling = user_input.split(NEW_RULING_HEADER)[-1]
+        for word, codes in self.answers.items():
+            if word in ruling:
+                return self._answer(codes), Usage("gpt-6-luna-2026-11-01", 1000, 400, 200)
+        raise GenerationError("no structured answer (status incomplete)")
+
+    @staticmethod
+    def _answer(codes: list[str]) -> ModelAnswer:
+        return ModelAnswer(
+            orders=["Cumprir a decisão"],
+            indications=[
+                ModelIndication(code=code, justification="Motivo", confidence=90, excerpt="")
+                for code in codes
+            ],
+            abstained=False,
+            abstention_reason=None,
+        )
+
+
+@pytest.fixture
+def base(connection):
+    create_schema(connection)
+    save_catalog(connection, CATALOG, pairs=PAIRS[:1], exclusions=())
+    case_ids = save_cases(connection, BASE_CASES, source="seed", author="energisa")
+    save_version(connection, reason="seed", author="energisa", added=case_ids)
+    save_version(connection, reason="conflict", author="energisa", removed=case_ids[-1:])
+    return connection
+
+
+@pytest.fixture
+def llm() -> FakeLlm:
+    return FakeLlm({"Religue": ["208"], "Pague": ["617"]})
+
+
+@pytest.fixture
+def command(base, llm, write_data_files, tmp_path, monkeypatch):
+    workbook_path, split_path = write_data_files(CATALOG_ROWS, LABELED_ROWS, SPLIT)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WORKBOOK_PATH", str(workbook_path))
+    monkeypatch.setenv("SPLIT_PATH", str(split_path))
+    monkeypatch.setattr(LlmClient, "from_settings", lambda settings: llm)
+    monkeypatch.setattr("enovaia.final_evaluation.psycopg.connect", lambda url: nullcontext(base))
+    get_settings.cache_clear()
+    yield base
+    get_settings.cache_clear()
+
+
+def precedents_shown(user_input: str) -> str:
+    return user_input.split(NEW_RULING_HEADER)[0]
+
+
+def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(
+    command, llm
+):
+    main(["--workers", "2"])
+
+    assert sorted(text.split(NEW_RULING_HEADER)[1].strip() for text in llm.inputs) == sorted(
+        TEST_RULINGS
+    )
+    assert all(len(re.findall(r"^Precedente \d", text, re.MULTILINE)) == 5 for text in llm.inputs)
+    shown = "".join(precedents_shown(text) for text in llm.inputs)
+    assert DEV_SPREADSHEET_MARK not in shown
+    assert RETIRED_RULING not in shown
