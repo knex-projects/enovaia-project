@@ -1,8 +1,10 @@
 import hashlib
 from collections.abc import Iterator
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from openai import APIConnectionError, OpenAIError
 
 from enovaia.api import app, get_active_base, get_connection, get_llm
 from enovaia.data import Case, CatalogEntry
@@ -50,15 +52,15 @@ RECONNECTION = ModelAnswer(
 class FakeLlm:
     model = "gpt-6-luna"
 
-    def __init__(self, answer: ModelAnswer | None = RECONNECTION) -> None:
-        self.answer = answer
+    def __init__(self, failure: Exception | None = None) -> None:
+        self.failure = failure
         self.inputs: list[str] = []
 
     def generate(self, instructions: str, user_input: str) -> tuple[ModelAnswer, Usage]:
         self.inputs.append(user_input)
-        if self.answer is None:
-            raise GenerationError("no structured answer (status incomplete)")
-        return self.answer, Usage("gpt-6-luna-2026-11-01", 1000, 400, 200)
+        if self.failure is not None:
+            raise self.failure
+        return RECONNECTION, Usage("gpt-6-luna-2026-11-01", 1000, 400, 200)
 
 
 @pytest.fixture
@@ -208,7 +210,13 @@ def test_empty_ruling_is_refused_and_saves_nothing(client, base, llm, ruling):
     assert suggestion_count(base) == 0
 
 
-@pytest.mark.parametrize("llm", [FakeLlm(answer=None)])
+LLM_FAILURES = [
+    GenerationError("no structured answer (status incomplete)"),
+    APIConnectionError(request=httpx2.Request("POST", "https://llm.test")),
+]
+
+
+@pytest.mark.parametrize("llm", [FakeLlm(failure) for failure in LLM_FAILURES])
 def test_llm_failure_answers_503_and_saves_nothing(client, base, llm):
     response = client.post("/v1/indications", json={"ruling": RULING})
 
@@ -404,3 +412,11 @@ def test_both_endpoints_are_described_in_the_openapi_document():
     assert "200" in paths["/v1/indications"]["post"]["responses"]
     assert "200" in paths["/v1/corrections"]["post"]["responses"]
     assert client.get("/docs").status_code == 200
+
+
+@pytest.mark.parametrize("llm", [FakeLlm(OpenAIError("The api_key client option must be set"))])
+def test_llm_configuration_error_is_not_reported_as_unavailable(client, base, llm):
+    with pytest.raises(OpenAIError):
+        client.post("/v1/indications", json={"ruling": RULING})
+
+    assert suggestion_count(base) == 0

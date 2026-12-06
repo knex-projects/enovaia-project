@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
-from openai import OpenAIError
+from openai import APIConnectionError, InternalServerError, RateLimitError
 from pydantic import BaseModel, StringConstraints
 
 from enovaia.config import get_settings
@@ -36,6 +36,7 @@ REFUSAL_STATUS = {
     SuggestionNotFoundError: status.HTTP_404_NOT_FOUND,
     SuggestionAlreadyReviewedError: status.HTTP_409_CONFLICT,
 }
+LLM_FAILURES = (GenerationError, APIConnectionError, RateLimitError, InternalServerError)
 LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -156,7 +157,7 @@ def create_indication(
 ) -> IndicationResponse:
     try:
         suggested = suggest(connection, active_base, llm, request.ruling, request.lawsuit)
-    except (GenerationError, OpenAIError) as error:
+    except LLM_FAILURES as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, LLM_UNAVAILABLE) from error
     return _indication_response(suggested)
 
