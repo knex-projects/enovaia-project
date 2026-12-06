@@ -322,6 +322,15 @@ def test_summary_and_record_carry_no_case_id_text_gold_or_answer(command, llm, c
     assert not any(lawsuit in summary for lawsuit in TEST_LAWSUITS)
 
 
+def test_the_base_size_and_seed_of_the_dev_measurement_are_refused(command, llm):
+    for option in (["--base-size", "5"], ["--seed", "7"]):
+        with pytest.raises(SystemExit):
+            main(option)
+
+    assert llm.inputs == []
+    assert not USES_PATH.exists()
+
+
 def test_only_the_final_evaluation_reads_the_test_cases():
     package = Path(enovaia.__file__).parent
 

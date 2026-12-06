@@ -1,5 +1,6 @@
 import argparse
 import json
+import random
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -18,6 +19,7 @@ from enovaia.generation.prompt import build_instructions, build_user_input
 from enovaia.indication import CheckedAnswer, check_answer
 from enovaia.search.precedents import PrecedentSearch
 
+PROG = "python -m enovaia.measure"
 RESULTS_DIR = Path("results")
 DEFAULT_WORKERS = 8
 LABEL_WIDTH = 20
@@ -80,6 +82,13 @@ def measure(
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(indicate, cases))
+
+
+def sample_base(cases: Sequence[Case], size: int, seed: int) -> list[Case]:
+    if size >= len(cases):
+        return list(cases)
+    positions = sorted(random.Random(seed).sample(range(len(cases)), size))
+    return [cases[position] for position in positions]
 
 
 def case_results(
@@ -212,11 +221,21 @@ def usage_lines(report: dict) -> list[str]:
     ]
 
 
+def _base_line(base: dict) -> str:
+    if base["seed"] is None:
+        return f"Base: os {base['dev_cases']} casos de desenvolvimento"
+    return (
+        f"Base: sorteio de {base['size']} dos {base['dev_cases']} casos de desenvolvimento, "
+        f"semente {base['seed']}"
+    )
+
+
 def format_summary(report: dict, report_path: Path) -> str:
     lines = [
         f"Medição de {report['date']} com {report['model']}",
         *metrics_lines(report["metrics"], len(report["failures"])),
         "",
+        _base_line(report["base"]),
         *usage_lines(report),
         f"Relatório: {report_path}",
     ]
@@ -230,21 +249,40 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def parse_arguments(argv: Sequence[str] | None, prog: str) -> argparse.Namespace:
+def _parser(prog: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument("--workers", type=_positive_int, default=DEFAULT_WORKERS)
+    return parser
+
+
+def parse_arguments(argv: Sequence[str] | None, prog: str) -> argparse.Namespace:
+    return _parser(prog).parse_args(argv)
+
+
+def _parse_measure_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = _parser(PROG)
+    parser.add_argument("--base-size", type=_positive_int)
+    parser.add_argument("--seed", type=int, default=0)
     return parser.parse_args(argv)
 
 
+def _base_record(base: Sequence[Case], cases: Sequence[Case], seed: int) -> dict:
+    sampled = len(base) < len(cases)
+    return {"size": len(base), "dev_cases": len(cases), "seed": seed if sampled else None}
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    arguments = parse_arguments(argv, "python -m enovaia.measure")
+    arguments = _parse_measure_arguments(argv)
     settings = get_settings()
     cases = load_dev_cases(settings.workbook_path, settings.split_path)
     catalog = load_catalog(settings.workbook_path)
+    base = sample_base(cases, arguments.base_size or len(cases), arguments.seed)
     llm = LlmClient.from_settings(settings)
     measured_at = datetime.now(UTC)
-    outcomes = measure(cases, PrecedentSearch(cases, catalog), catalog, llm, arguments.workers)
-    report = build_report(outcomes, llm.model, measured_at)
+    outcomes = measure(cases, PrecedentSearch(base, catalog), catalog, llm, arguments.workers)
+    report = build_report(outcomes, llm.model, measured_at) | {
+        "base": _base_record(base, cases, arguments.seed)
+    }
     report_path = write_report(report, RESULTS_DIR, measured_at)
     print(format_summary(report, report_path))
 
