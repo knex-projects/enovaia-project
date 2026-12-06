@@ -30,6 +30,10 @@ class BlockedLawsuitError(ValueError):
     pass
 
 
+class UnknownObfError(ValueError):
+    pass
+
+
 class NothingToRevertError(LookupError):
     pass
 
@@ -83,6 +87,7 @@ INSERT_INVERSE_CHANGES = """
 """
 INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
+SELECT_OBF_CODES = "SELECT code FROM obf"
 SELECT_ACTIVE_CASE_ROWS = """
     SELECT
         active_cases.id,
@@ -219,6 +224,13 @@ def _refuse_missing_or_blocked_lawsuit(connection: psycopg.Connection, lawsuit: 
         raise BlockedLawsuitError(f"lawsuit {lawsuit} is blocked")
 
 
+def _refuse_unknown_obfs(connection: psycopg.Connection, obfs: frozenset[str]) -> None:
+    known = {code for (code,) in connection.execute(SELECT_OBF_CODES).fetchall()}
+    unknown = sorted(obfs - known)
+    if unknown:
+        raise UnknownObfError(f"OBFs outside the catalog: {unknown}")
+
+
 def _superseded_case_ids(connection: psycopg.Connection, correction: Correction) -> list[int]:
     conflicts = _conflicting_cases(connection, correction)
     conflict_ids = [int(case.case_id) for case in conflicts]
@@ -238,6 +250,7 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
     )
     with connection.transaction():
         _refuse_missing_or_blocked_lawsuit(connection, case.lawsuit)
+        _refuse_unknown_obfs(connection, case.obfs)
         superseded = _superseded_case_ids(connection, correction)
         case_id = _insert_case(
             connection,

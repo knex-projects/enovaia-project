@@ -11,6 +11,7 @@ from enovaia.database import (
     MissingLawsuitError,
     NothingToRevertError,
     RulingConflictError,
+    UnknownObfError,
     create_schema,
     load_active_cases,
     revert_last_version,
@@ -171,7 +172,7 @@ def test_correction_from_a_blocked_lawsuit_is_refused_and_saves_nothing(seeded):
 def test_correction_with_an_obf_outside_the_catalog_is_refused_and_saves_nothing(seeded):
     before = saved_rows(seeded)
 
-    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+    with pytest.raises(UnknownObfError):
         save_correction(seeded, replace(CORRECTION, obfs=frozenset({"209", "999"})))
 
     assert saved_rows(seeded) == before
