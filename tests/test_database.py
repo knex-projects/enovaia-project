@@ -1,13 +1,20 @@
+from dataclasses import replace
+
 import psycopg
 import pytest
 
 from enovaia.config import get_settings
 from enovaia.data import Case, CatalogEntry
 from enovaia.database import (
+    BlockedLawsuitError,
+    Correction,
+    MissingLawsuitError,
     create_schema,
     load_active_cases,
+    save_blocked_lawsuits,
     save_cases,
     save_catalog,
+    save_correction,
     save_version,
 )
 
@@ -19,6 +26,13 @@ CATALOG = {
 
 RECONNECTION = Case("x1", "111", "Liminar", "Religue a energia.", frozenset({"208", "209"}))
 FINE = Case("x2", "222", "Sentença", "Pague a multa diária.", frozenset({"617"}))
+CORRECTION = Correction(
+    lawsuit="444",
+    decision_type="Liminar",
+    ruling="Não corte a energia da unidade.",
+    obfs=frozenset({"209"}),
+    author="Ana",
+)
 
 TABLES = {
     "obf",
@@ -90,3 +104,70 @@ def test_removed_case_leaves_the_active_cases(base):
     save_version(base, reason="conflict", author="energisa", removed=[reconnection_id])
 
     assert content(load_active_cases(base)) == content([FINE])
+
+
+@pytest.fixture
+def seeded(base):
+    case_ids = save_cases(base, [RECONNECTION, FINE], source="seed", author="energisa")
+    save_version(base, reason="seed", author="energisa", added=case_ids)
+    return base
+
+
+def test_saved_correction_enters_the_active_cases_at_once(seeded):
+    before = load_active_cases(seeded)
+
+    saved = save_correction(seeded, CORRECTION)
+
+    assert load_active_cases(seeded) == [*before, saved]
+    assert content([saved]) == [("444", "Liminar", CORRECTION.ruling, CORRECTION.obfs)]
+
+
+def test_correction_records_source_author_and_normalized_lawsuit(seeded):
+    formatted = replace(CORRECTION, lawsuit="0000444-55.2025.8.12.0001")
+
+    saved = save_correction(seeded, formatted)
+
+    recorded = seeded.execute(
+        "SELECT cases.lawsuit, cases.external_id, cases.source, cases.author,"
+        " base_version.reason, base_version.author"
+        " FROM cases"
+        " JOIN base_change ON base_change.case_id = cases.id"
+        " JOIN base_version ON base_version.id = base_change.version_id"
+        " WHERE cases.id = %s",
+        (int(saved.case_id),),
+    ).fetchall()
+    assert recorded == [("00004445520258120001", None, "correction", "Ana", "correction", "Ana")]
+
+
+def saved_rows(connection) -> tuple[int, int]:
+    return connection.execute(
+        "SELECT (SELECT count(*) FROM cases), (SELECT count(*) FROM base_version)"
+    ).fetchone()
+
+
+def test_correction_without_lawsuit_is_refused_and_saves_nothing(seeded):
+    before = saved_rows(seeded)
+
+    with pytest.raises(MissingLawsuitError):
+        save_correction(seeded, replace(CORRECTION, lawsuit=" "))
+
+    assert saved_rows(seeded) == before
+
+
+def test_correction_from_a_blocked_lawsuit_is_refused_and_saves_nothing(seeded):
+    save_blocked_lawsuits(seeded, ["00009995520258120001"])
+    before = saved_rows(seeded)
+
+    with pytest.raises(BlockedLawsuitError):
+        save_correction(seeded, replace(CORRECTION, lawsuit="0000999-55.2025.8.12.0001"))
+
+    assert saved_rows(seeded) == before
+
+
+def test_correction_with_an_obf_outside_the_catalog_is_refused_and_saves_nothing(seeded):
+    before = saved_rows(seeded)
+
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        save_correction(seeded, replace(CORRECTION, obfs=frozenset({"209", "999"})))
+
+    assert saved_rows(seeded) == before
