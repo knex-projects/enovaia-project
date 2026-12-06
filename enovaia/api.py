@@ -8,10 +8,12 @@ from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
 from enovaia.config import get_settings
+from enovaia.data import Case
 from enovaia.database import (
     BlockedLawsuitError,
     MissingLawsuitError,
     Review,
+    RulingConflictError,
     UnknownObfError,
     review_suggestion,
 )
@@ -66,6 +68,13 @@ class CorrectionRequest(BaseModel):
     obfs: list[str]
     reviewer: NonBlankText
     lawsuit: str | None = None
+    supersedes_case_id: int | None = None
+
+
+class ConflictingCase(BaseModel):
+    case_id: int
+    lawsuit: str
+    obfs: list[str]
 
 
 class CorrectionResponse(BaseModel):
@@ -91,6 +100,20 @@ def get_active_base() -> ActiveBase:
 Connection = Annotated[psycopg.Connection, Depends(get_connection)]
 Llm = Annotated[LlmClient, Depends(get_llm)]
 Base = Annotated[ActiveBase, Depends(get_active_base)]
+
+
+def _conflicting(case: Case) -> dict:
+    return ConflictingCase(
+        case_id=int(case.case_id), lawsuit=case.lawsuit, obfs=sorted(case.obfs)
+    ).model_dump()
+
+
+def _conflict(error: RulingConflictError) -> HTTPException:
+    detail = {
+        "message": str(error),
+        "conflicting_cases": [_conflicting(case) for case in error.cases],
+    }
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
 
 
 def _indicated(indication: Indication) -> IndicatedObf:
@@ -145,9 +168,12 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
         obfs=frozenset(request.obfs),
         reviewer=request.reviewer,
         lawsuit=request.lawsuit,
+        supersedes_case_id=request.supersedes_case_id,
     )
     try:
         case = review_suggestion(connection, review)
+    except RulingConflictError as error:
+        raise _conflict(error) from error
     except tuple(REFUSAL_STATUS) as error:
         raise HTTPException(REFUSAL_STATUS[type(error)], str(error)) from error
     if case is None:

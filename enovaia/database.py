@@ -58,6 +58,7 @@ class Review:
     obfs: frozenset[str]
     reviewer: str
     lawsuit: str | None = None
+    supersedes_case_id: int | None = None
 
 
 class NothingToRevertError(LookupError):
@@ -436,6 +437,7 @@ def _correction(connection: psycopg.Connection, review: Review) -> Correction:
         ruling=ruling,
         obfs=review.obfs,
         author=review.reviewer,
+        supersedes_case_id=review.supersedes_case_id,
         suggestion_id=review.suggestion_id,
     )
 

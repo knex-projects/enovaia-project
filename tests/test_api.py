@@ -338,3 +338,36 @@ def test_correction_without_a_reviewer_name_is_refused_and_saves_nothing(client,
     response = correct(client, suggestion_id, ["208"], reviewer="  ")
 
     assert_refused(response, base, suggestion_id, before)
+
+
+def test_correction_with_the_text_of_an_active_case_and_other_obfs_answers_409_with_the_cases(
+    client, base
+):
+    suggestion_id = indicate(client, ruling=CASES[0].ruling)
+    [conflicting_id] = [
+        int(case.case_id) for case in load_active_cases(base) if case.ruling == CASES[0].ruling
+    ]
+    before = counts(base)
+
+    response = correct(client, suggestion_id, ["208"])
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["conflicting_cases"] == [
+        {"case_id": conflicting_id, "lawsuit": "101", "obfs": ["208", "692"]}
+    ]
+    assert review_of(base, suggestion_id) == (None, None, False)
+    assert counts(base) == before
+
+
+def test_confirmed_conflict_takes_the_old_case_out_of_the_search(client, base):
+    suggestion_id = indicate(client, ruling=CASES[0].ruling)
+    [conflicting_id] = [
+        int(case.case_id) for case in load_active_cases(base) if case.ruling == CASES[0].ruling
+    ]
+
+    response = correct(client, suggestion_id, ["208"], supersedes_case_id=conflicting_id)
+
+    assert response.status_code == 200
+    active_ids = [int(case.case_id) for case in load_active_cases(base)]
+    assert conflicting_id not in active_ids
+    assert response.json()["case_id"] in active_ids
