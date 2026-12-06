@@ -105,13 +105,13 @@ def load_catalog(workbook_path: Path) -> dict[str, CatalogEntry]:
     return entries
 
 
-def load_dev_cases(workbook_path: Path, split_path: Path) -> list[Case]:
-    dev_ids = _split_case_ids(split_path, "dev")
+def _load_cases(workbook_path: Path, split_path: Path, side: str) -> list[Case]:
+    side_ids = _split_case_ids(split_path, side)
     catalog_codes = set(load_catalog(workbook_path))
     cases = []
     for record in _read_records(workbook_path, LABELED_SHEET, LABELED_COLUMNS):
         case_id = normalize_case_id(record[ID_COLUMN])
-        if case_id not in dev_ids:
+        if case_id not in side_ids:
             continue
         cases.append(
             Case(
@@ -123,6 +123,14 @@ def load_dev_cases(workbook_path: Path, split_path: Path) -> list[Case]:
             )
         )
     return cases
+
+
+def load_dev_cases(workbook_path: Path, split_path: Path) -> list[Case]:
+    return _load_cases(workbook_path, split_path, "dev")
+
+
+def load_test_cases(workbook_path: Path, split_path: Path) -> list[Case]:
+    return _load_cases(workbook_path, split_path, "test")
 
 
 def load_test_lawsuits(workbook_path: Path, split_path: Path) -> frozenset[str]:

@@ -109,6 +109,33 @@ A busca é montada a partir do banco na primeira indicação e remontada sempre 
 | Sugestão já revisada | 409 |
 | Sugestão inexistente | 404 |
 
+### Avaliação final
+
+Mede a solução nos casos de teste, com a base gravada no banco:
+
+```bash
+uv run python -m enovaia.final_evaluation --workers 8
+```
+
+- É o único comando que lê o dispositivo e as OBFs dos casos de teste na planilha em `data/`. A carga do banco lê deles só o número do processo, para a lista de processos bloqueados.
+- Para com erro, sem medir nem registrar uso, se a planilha não tiver nenhum caso de teste da divisão.
+- Antes de qualquer chamada ao LLM, confere se algum caso ativo do banco tem o processo ou o texto de um caso de teste. O texto é comparado pelo mesmo resumo do aviso de conflito das correções, que ignora caixa, acentos, espaços, número de processo e valores em reais; um texto com outra redação não é pego. Se achar algum, para com erro, aponta os casos ativos e o motivo, e não mede nem registra uso.
+- Monta a busca, o catálogo e o prompt a partir da base ativa do banco, como a API, com o caso 10 fora da busca. Não lê da planilha os casos de desenvolvimento.
+- Em cada caso de teste, busca os 5 precedentes, chama o LLM e passa a resposta pela conferência, com as mesmas métricas e as mesmas colunas **Modelo** e **Final** da medição. `--workers` funciona como na medição. Um caso em que o LLM falha conta como nada indicado, como na medição, e a rodada continua.
+- O F2 por pares sai com intervalo de 95%, calculado reamostrando os processos, com semente fixa: a mesma semente dá o mesmo intervalo.
+- Lê o banco numa transação só leitura e não grava nada nele.
+- Usa a chave do `.env`: cada rodada manda os dispositivos de teste ao LLM configurado e tem custo.
+- Cada rodada acrescenta uma linha a `results/final-evaluation-uses.jsonl`, fora do git, com data, modelo, resumo do prompt, versão da base, semente, casos, falhas, métricas, intervalo, tokens e custo. Uma rodada com falhas também conta como uso, e o número de falhas fica no resumo e no registro. O resumo impresso diz quantas vezes o teste já foi usado.
+
+Regras de uso do conjunto de teste:
+
+- Só vai ao teste uma solução pronta, já escolhida pelas medições no desenvolvimento, e a rodada é decisão da pessoa responsável.
+- Do teste saem só números agregados. O resumo e o registro não trazem id de caso, texto, gabarito nem resposta por caso, e ninguém procura quais casos a solução errou para ajustar prompt, limiar ou base.
+- Cada uso fica no registro, para quem lê o número saber quantas vezes o teste já foi usado.
+- Os casos de teste nunca entram na base de busca.
+
+Os testes automáticos do comando usam uma planilha inventada, um LLM falso e o Postgres do Compose.
+
 ## Como contribuir
 
 - Uma branch por card, criada a partir da `develop`, com prefixo do tipo: `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.

@@ -44,17 +44,23 @@ class CaseOutcome:
         return self.checked is not None and self.checked.abstained
 
 
+ANSWER_COLUMNS: dict[str, Callable[[CaseOutcome], frozenset[str]]] = {
+    "model_answer": attrgetter("model_answer"),
+    "final_answer": attrgetter("final_answer"),
+}
+
+
 def _catalog_codes(answer: ModelAnswer, catalog: Mapping[str, CatalogEntry]) -> frozenset[str]:
     return frozenset(item.code.strip() for item in answer.indications) & catalog.keys()
 
 
 def measure(
     cases: Sequence[Case],
+    search: PrecedentSearch,
     catalog: Mapping[str, CatalogEntry],
     llm: LlmClient,
     workers: int,
 ) -> list[CaseOutcome]:
-    search = PrecedentSearch(cases, catalog)
     instructions = build_instructions(catalog)
 
     def indicate(case: Case) -> CaseOutcome:
@@ -76,10 +82,10 @@ def measure(
         return list(pool.map(indicate, cases))
 
 
-def _metrics(
+def case_results(
     outcomes: Sequence[CaseOutcome], answer_of: Callable[[CaseOutcome], frozenset[str]]
-) -> dict:
-    results = [
+) -> list[CaseResult]:
+    return [
         CaseResult(
             case_id=outcome.case.case_id,
             gold=outcome.case.obfs,
@@ -88,7 +94,13 @@ def _metrics(
         )
         for outcome in outcomes
     ]
-    return asdict(summarize(results))
+
+
+def build_metrics(outcomes: Sequence[CaseOutcome]) -> dict:
+    return {
+        column: asdict(summarize(case_results(outcomes, answer_of)))
+        for column, answer_of in ANSWER_COLUMNS.items()
+    }
 
 
 def _case_row(outcome: CaseOutcome) -> dict:
@@ -111,27 +123,30 @@ def _total_usage(outcomes: Sequence[CaseOutcome], model: str) -> Usage:
     )
 
 
-def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datetime) -> dict:
+def build_usage(outcomes: Sequence[CaseOutcome], model: str) -> dict:
     usage = _total_usage(outcomes, model)
     return {
-        "date": measured_at.isoformat(timespec="seconds"),
-        "model": model,
-        "cases": [_case_row(outcome) for outcome in outcomes],
-        "metrics": {
-            "model_answer": _metrics(outcomes, attrgetter("model_answer")),
-            "final_answer": _metrics(outcomes, attrgetter("final_answer")),
-        },
-        "failures": [
-            {"case_id": outcome.case.case_id, "error": outcome.error}
-            for outcome in outcomes
-            if outcome.error is not None
-        ],
         "tokens": {
             "input_tokens": usage.input_tokens,
             "cached_input_tokens": usage.cached_input_tokens,
             "output_tokens": usage.output_tokens,
         },
         "cost_dollars": cost_in_dollars(usage),
+    }
+
+
+def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datetime) -> dict:
+    return {
+        "date": measured_at.isoformat(timespec="seconds"),
+        "model": model,
+        "cases": [_case_row(outcome) for outcome in outcomes],
+        "metrics": build_metrics(outcomes),
+        "failures": [
+            {"case_id": outcome.case.case_id, "error": outcome.error}
+            for outcome in outcomes
+            if outcome.error is not None
+        ],
+        **build_usage(outcomes, model),
     }
 
 
@@ -146,12 +161,12 @@ def _number(value: float | None, digits: int, scale: int = 1) -> str:
     return MISSING if value is None else f"{value * scale:.{digits}f}".replace(".", ",")
 
 
-def _points(value: float | None) -> str:
+def points(value: float | None) -> str:
     return _number(value, 1, scale=100)
 
 
 def _percent(value: float | None) -> str:
-    return MISSING if value is None else f"{_points(value)}%"
+    return MISSING if value is None else f"{points(value)}%"
 
 
 def _per_case(value: float | None) -> str:
@@ -159,8 +174,8 @@ def _per_case(value: float | None) -> str:
 
 
 METRIC_ROWS: tuple[tuple[str, str, Callable[[float | None], str]], ...] = (
-    ("F2 por pares", "f2_pairs", _points),
-    ("F2", "f2", _points),
+    ("F2 por pares", "f2_pairs", points),
+    ("F2", "f2", points),
     ("Cobertura", "coverage", _percent),
     ("Precisão", "precision", _percent),
     ("Acerto exato", "exact_rate", _percent),
@@ -176,22 +191,33 @@ def _less_frequent_found(metrics: dict) -> str:
     return f"{metrics['less_frequent_found']} de {metrics['less_frequent_gold']}"
 
 
-def format_summary(report: dict, report_path: Path) -> str:
-    model, final = report["metrics"]["model_answer"], report["metrics"]["final_answer"]
-    tokens = report["tokens"]
-    cost = report["cost_dollars"]
-    lines = [
-        f"Medição de {report['date']} com {report['model']}",
-        f"Casos: {model['cases']} | falhas: {len(report['failures'])} "
-        f"| abstenções: {model['abstained']}",
+def metrics_lines(metrics: dict, failures: int) -> list[str]:
+    model, final = metrics["model_answer"], metrics["final_answer"]
+    return [
+        f"Casos: {model['cases']} | falhas: {failures} | abstenções: {model['abstained']}",
         "",
         _row("", "Modelo", "Final"),
         *(_row(label, show(model[key]), show(final[key])) for label, key, show in METRIC_ROWS),
         _row("Menos frequentes", _less_frequent_found(model), _less_frequent_found(final)),
-        "",
+    ]
+
+
+def usage_lines(report: dict) -> list[str]:
+    tokens = report["tokens"]
+    cost = report["cost_dollars"]
+    return [
         f"Tokens: {tokens['input_tokens']} de entrada ({tokens['cached_input_tokens']} em cache), "
         f"{tokens['output_tokens']} de saída",
         f"Custo: US$ {_number(cost, 4)}" if cost is not None else "Custo: sem preço para o modelo",
+    ]
+
+
+def format_summary(report: dict, report_path: Path) -> str:
+    lines = [
+        f"Medição de {report['date']} com {report['model']}",
+        *metrics_lines(report["metrics"], len(report["failures"])),
+        "",
+        *usage_lines(report),
         f"Relatório: {report_path}",
     ]
     return "\n".join(lines)
@@ -204,20 +230,20 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m enovaia.measure")
+def parse_arguments(argv: Sequence[str] | None, prog: str) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument("--workers", type=_positive_int, default=DEFAULT_WORKERS)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    arguments = _arguments(argv)
+    arguments = parse_arguments(argv, "python -m enovaia.measure")
     settings = get_settings()
     cases = load_dev_cases(settings.workbook_path, settings.split_path)
     catalog = load_catalog(settings.workbook_path)
     llm = LlmClient.from_settings(settings)
     measured_at = datetime.now(UTC)
-    outcomes = measure(cases, catalog, llm, arguments.workers)
+    outcomes = measure(cases, PrecedentSearch(cases, catalog), catalog, llm, arguments.workers)
     report = build_report(outcomes, llm.model, measured_at)
     report_path = write_report(report, RESULTS_DIR, measured_at)
     print(format_summary(report, report_path))
