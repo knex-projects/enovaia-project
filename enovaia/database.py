@@ -437,15 +437,21 @@ def _record_review(connection: psycopg.Connection, review: Review, outcome: str)
     connection.execute(UPDATE_SUGGESTION_REVIEW, (outcome, review.reviewer, review.suggestion_id))
 
 
-def _correction(connection: psycopg.Connection, review: Review) -> Correction:
-    row = connection.execute(SELECT_SUGGESTION_TO_REVIEW, (review.suggestion_id,)).fetchone()
+def _suggestion_to_review(
+    connection: psycopg.Connection, suggestion_id: int
+) -> tuple[str, str | None]:
+    row = connection.execute(SELECT_SUGGESTION_TO_REVIEW, (suggestion_id,)).fetchone()
     if row is None:
-        raise SuggestionNotFoundError(f"suggestion {review.suggestion_id} does not exist")
+        raise SuggestionNotFoundError(f"suggestion {suggestion_id} does not exist")
     ruling, lawsuit, outcome = row
     if outcome is not None:
         raise SuggestionAlreadyReviewedError(
-            f"suggestion {review.suggestion_id} was already reviewed: {outcome}"
+            f"suggestion {suggestion_id} was already reviewed: {outcome}"
         )
+    return ruling, lawsuit
+
+
+def _correction(review: Review, ruling: str, lawsuit: str | None) -> Correction:
     return Correction(
         lawsuit=lawsuit or review.lawsuit or "",
         decision_type=None,
@@ -459,10 +465,10 @@ def _correction(connection: psycopg.Connection, review: Review) -> Correction:
 
 def review_suggestion(connection: psycopg.Connection, review: Review) -> Case | None:
     with connection.transaction():
-        correction = _correction(connection, review)
+        ruling, lawsuit = _suggestion_to_review(connection, review.suggestion_id)
         if review.obfs == _indicated_obfs(connection, review.suggestion_id):
             _record_review(connection, review, "accepted")
             return None
-        case = save_correction(connection, correction)
+        case = save_correction(connection, _correction(review, ruling, lawsuit))
         _record_review(connection, review, "corrected")
     return case

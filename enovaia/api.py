@@ -75,12 +75,6 @@ class CorrectionRequest(BaseModel):
     supersedes_case_id: int | None = None
 
 
-class ConflictingCase(BaseModel):
-    case_id: int
-    lawsuit: str
-    obfs: list[str]
-
-
 class CorrectionResponse(BaseModel):
     outcome: Literal["accepted", "corrected"]
     case_id: int | None
@@ -107,9 +101,7 @@ Base = Annotated[ActiveBase, Depends(get_active_base)]
 
 
 def _conflicting(case: Case) -> dict:
-    return ConflictingCase(
-        case_id=int(case.case_id), lawsuit=case.lawsuit, obfs=sorted(case.obfs)
-    ).model_dump()
+    return {"case_id": int(case.case_id), "lawsuit": case.lawsuit, "obfs": sorted(case.obfs)}
 
 
 def _conflict(error: RulingConflictError) -> HTTPException:
