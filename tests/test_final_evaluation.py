@@ -143,6 +143,22 @@ def test_active_case_with_a_test_lawsuit_or_ruling_stops_the_command_before_the_
     assert not Path("results").exists()
 
 
+def test_a_split_without_test_cases_stops_the_command_before_the_llm(
+    command, llm, tmp_path, monkeypatch
+):
+    empty_split = tmp_path / "empty-split.json"
+    empty_split.write_text(json.dumps({**SPLIT, "test": []}), encoding="utf-8")
+    monkeypatch.setenv("SPLIT_PATH", str(empty_split))
+    get_settings.cache_clear()
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--workers", "2"])
+
+    assert "nenhum caso de teste" in str(stopped.value)
+    assert llm.inputs == []
+    assert not Path("results").exists()
+
+
 USES_PATH = Path("results") / "final-evaluation-uses.jsonl"
 
 

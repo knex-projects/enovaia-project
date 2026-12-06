@@ -36,6 +36,10 @@ STOPPED = (
     "Avaliação final parada: a base ativa tem casos com o processo ou o texto de um caso de "
     "teste. Nada foi medido nem registrado."
 )
+NO_TEST_CASES = (
+    "Avaliação final parada: a planilha não tem nenhum caso de teste da divisão. "
+    "Nada foi medido nem registrado."
+)
 
 
 def _reasons(match: ActiveCaseMatch) -> str:
@@ -121,6 +125,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = parse_arguments(argv, PROG)
     settings = get_settings()
     test_cases = load_test_cases(settings.workbook_path, settings.split_path)
+    if not test_cases:
+        raise SystemExit(NO_TEST_CASES)
     llm = LlmClient.from_settings(settings)
     evaluated_at = datetime.now(UTC)
     with psycopg.connect(settings.database_url) as connection:
