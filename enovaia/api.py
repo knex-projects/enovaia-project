@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -19,6 +19,7 @@ from enovaia.generation.llm import GenerationError, LlmClient
 from enovaia.indication import Band, Indication, Suggestion
 from enovaia.suggestions import (
     ActiveBase,
+    Outcome,
     Review,
     Suggested,
     SuggestionAlreadyReviewedError,
@@ -81,7 +82,7 @@ class CorrectionRequest(BaseModel):
 
 
 class CorrectionResponse(BaseModel):
-    outcome: Literal["accepted", "corrected"]
+    outcome: Outcome
     case_id: int | None
 
 
@@ -193,5 +194,5 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
     except tuple(REFUSAL_STATUS) as error:
         raise HTTPException(_refusal_status(error), str(error)) from error
     if case is None:
-        return CorrectionResponse(outcome="accepted", case_id=None)
-    return CorrectionResponse(outcome="corrected", case_id=int(case.case_id))
+        return CorrectionResponse(outcome=Outcome.ACCEPTED, case_id=None)
+    return CorrectionResponse(outcome=Outcome.CORRECTED, case_id=int(case.case_id))

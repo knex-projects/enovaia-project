@@ -2,6 +2,7 @@ import hashlib
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from enum import StrEnum
 
 import psycopg
 
@@ -24,8 +25,11 @@ from enovaia.indication import CheckedAnswer, check_answer
 from enovaia.search.precedents import PrecedentSearch
 
 MILLISECONDS_PER_SECOND = 1000
-ACCEPTED = "accepted"
-CORRECTED = "corrected"
+
+
+class Outcome(StrEnum):
+    ACCEPTED = "accepted"
+    CORRECTED = "corrected"
 
 
 @dataclass(frozen=True)
@@ -155,8 +159,8 @@ def review_suggestion(connection: psycopg.Connection, review: Review) -> Case | 
         locked = lock_suggestion_for_review(connection, review.suggestion_id)
         suggestion = _reviewable(locked, review.suggestion_id)
         if review.obfs == suggestion.indicated_obfs:
-            save_review(connection, review.suggestion_id, ACCEPTED, review.reviewer)
+            save_review(connection, review.suggestion_id, Outcome.ACCEPTED.value, review.reviewer)
             return None
         case = save_correction(connection, _correction(review, suggestion))
-        save_review(connection, review.suggestion_id, CORRECTED, review.reviewer)
+        save_review(connection, review.suggestion_id, Outcome.CORRECTED.value, review.reviewer)
     return case
