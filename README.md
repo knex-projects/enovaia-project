@@ -69,8 +69,8 @@ uv run python -m enovaia.seed
 Depois da carga, a base só muda por versões novas, e nenhum caso gravado é alterado nem apagado:
 
 - **Correção do analista:** entra na hora como caso novo, numa versão de motivo `correction`. É recusada sem número de processo, com processo bloqueado ou com código fora do catálogo.
-- **Conflito:** se um caso ativo tem o mesmo texto e outras OBFs, a correção é recusada com um aviso. Confirmada, a mesma versão tira da busca os casos ativos com esse texto e o rótulo antigo.
-- **Reversão:** desfaz a última versão ainda não desfeita, com as mudanças inversas. Repetida, volta mais um passo, até a carga inicial, que nunca é desfeita.
+- **Conflito:** se um caso ativo tem o mesmo texto e outras OBFs, a correção é recusada com um aviso. Confirmada, a mesma versão tira da busca os casos ativos com esse texto e outras OBFs.
+- **Reversão:** desfaz a última versão ainda não desfeita, com as mudanças inversas. Repetida, volta mais um passo, até a versão 1, que nunca é desfeita. Desfazer a versão 2 devolve o caso 10 à busca.
 
 Os testes do banco rodam num esquema próprio, desfeito ao fim de cada teste, e não mexem na carga gravada.
 
