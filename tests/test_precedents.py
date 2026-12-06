@@ -1,5 +1,5 @@
 from enovaia.data import Case, CatalogEntry
-from enovaia.search.precedents import PrecedentSearch
+from enovaia.search.precedents import PrecedentSearch, Slot
 
 CATALOG = {
     "208": CatalogEntry("208", "Religar a unidade consumidora", "Restabelecer o fornecimento"),
@@ -144,3 +144,24 @@ def test_slot_case_never_repeats_a_main_precedent() -> None:
 
     assert ids == ["1", "2", "3", "4", "5"]
     assert len(set(ids)) == len(ids)
+
+
+def selected_slots(cases: list[Case]) -> list[tuple[str, Slot]]:
+    precedents = PrecedentSearch(cases, CATALOG).select_slotted_precedents(QUERY, QUERY_LAWSUIT)
+    return [(precedent.case.case_id, precedent.slot) for precedent in precedents]
+
+
+def test_case_brought_by_the_rare_obf_slot_is_marked_as_such() -> None:
+    cases = [*SIMILAR_CASES, make_case("6", "intime-se a ré", {"617"})]
+
+    assert selected_slots(cases) == [
+        ("1", Slot.BM25),
+        ("2", Slot.BM25),
+        ("3", Slot.BM25),
+        ("4", Slot.BM25),
+        ("6", Slot.RARE_OBF),
+    ]
+
+
+def test_next_most_similar_case_in_the_slot_is_marked_as_search() -> None:
+    assert selected_slots(SIMILAR_CASES)[-1] == ("5", Slot.BM25)

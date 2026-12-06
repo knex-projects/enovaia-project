@@ -61,7 +61,7 @@ A base de precedentes fica no Postgres do Compose. Para criar as tabelas e grava
 uv run python -m enovaia.seed
 ```
 
-- Lê a planilha e a divisão em `data/` e grava o catálogo das OBFs, com os pares e a exclusão.
+- Lê a planilha e a divisão em `data/` e grava o catálogo das OBFs na ordem da planilha, que é a ordem em que o prompt lista o catálogo, com os pares e a exclusão.
 - A versão 1 da base traz os casos de desenvolvimento. A versão 2 tira da busca o caso 10, que tem o mesmo texto do 24 e outro rótulo; vale o rótulo do 24.
 - Dos casos de teste, grava só o número do processo, na lista de processos bloqueados. O texto deles não é lido.
 - Tudo numa transação só. Num banco que já tem as tabelas, o comando para com erro e não grava nada.
@@ -73,6 +73,41 @@ Depois da carga, a base só muda por versões novas, e nenhum caso gravado é al
 - **Reversão:** desfaz a última versão ainda não desfeita, com as mudanças inversas. Repetida, volta mais um passo, até a versão 1, que nunca é desfeita. Desfazer a versão 2 devolve o caso 10 à busca.
 
 Os testes do banco rodam num esquema próprio, desfeito ao fim de cada teste, e não mexem na carga gravada.
+
+### API
+
+A API usa a base gravada pela carga e o LLM configurado no `.env`, que o Compose repassa ao contêiner. A documentação interativa fica em `http://localhost:8000/docs`, e a descrição OpenAPI em `/openapi.json`.
+
+A busca é montada a partir do banco na primeira indicação e remontada sempre que a versão da base muda, inclusive depois de uma correção. A API sobe mesmo com o banco vazio e responde no `/health`; as indicações e as correções precisam da carga.
+
+**`POST /v1/indications`** recebe o dispositivo e, quando houver, o número do processo:
+
+```json
+{"ruling": "Determino que a ré restabeleça o fornecimento de energia.", "lawsuit": "0000000-00.2025.8.12.0001"}
+```
+
+- Busca os 5 precedentes na base ativa, fora do processo informado, chama o LLM e passa a resposta pela conferência.
+- Grava a sugestão no histórico, com os precedentes, as OBFs, o modelo, os tokens, o custo e o tempo.
+- Devolve o identificador da sugestão, as OBFs indicadas (código, descrição, justificativa, faixa, votos e trecho), as sugestões a conferir, a abstenção com o motivo, a versão da base e o modelo.
+- Dispositivo vazio recebe 422. Se o LLM não responde, seja por conexão, tempo esgotado, limite de uso, erro do serviço, chave ausente ou inválida, ou por uma resposta fora do formato, a API devolve 503, e o fluxo manda a solicitação para análise humana. Nos dois casos, nada é gravado.
+
+**`POST /v1/corrections`** recebe a revisão de uma sugestão:
+
+```json
+{"suggestion_id": 1, "obfs": ["208", "209"], "reviewer": "Ana"}
+```
+
+- Com as mesmas OBFs indicadas, registra o aceite. Nenhum caso entra na base.
+- Com outras OBFs, grava a correção como caso novo, ligado à sugestão, numa versão nova da base. A indicação seguinte já pode usá-lo como precedente. Uma lista vazia grava o caso sem OBF, como os casos da planilha enviados para análise humana.
+- `lawsuit` informa o processo quando a sugestão foi pedida sem ele. `supersedes_case_id` confirma um conflito e precisa ser um dos casos do aviso.
+- Respostas de erro, sem gravar nada:
+
+| Situação | Resposta |
+| --- | --- |
+| Sem processo, processo bloqueado ou código fora do catálogo | 422 |
+| Mesmo texto de um caso ativo com outras OBFs | 409, com os casos em conflito |
+| Sugestão já revisada | 409 |
+| Sugestão inexistente | 404 |
 
 ## Como contribuir
 

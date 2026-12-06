@@ -2,7 +2,8 @@ CREATE TABLE obf (
     code text PRIMARY KEY,
     description text NOT NULL,
     guidance text NOT NULL,
-    active boolean NOT NULL DEFAULT TRUE
+    active boolean NOT NULL DEFAULT TRUE,
+    position integer GENERATED ALWAYS AS IDENTITY UNIQUE
 );
 
 CREATE TABLE obf_relation (

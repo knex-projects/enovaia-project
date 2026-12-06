@@ -31,7 +31,7 @@ OBF_CODE_AT_LINE_START = re.compile(r"^\s*(\d{2,3})(?!\d)", re.MULTILINE)
 class Case:
     case_id: str
     lawsuit: str
-    decision_type: str
+    decision_type: str | None
     ruling: str
     obfs: frozenset[str]
 
