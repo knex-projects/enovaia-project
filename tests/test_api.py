@@ -392,3 +392,15 @@ def test_second_review_of_a_suggestion_answers_409_and_keeps_the_first(client, b
     assert response.status_code == 409
     assert review_of(base, suggestion_id) == ("accepted", "Ana", True)
     assert counts(base) == before
+
+
+def test_both_endpoints_are_described_in_the_openapi_document():
+    client = TestClient(app)
+
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert paths["/v1/indications"]["post"]["requestBody"]
+    assert paths["/v1/corrections"]["post"]["requestBody"]
+    assert "200" in paths["/v1/indications"]["post"]["responses"]
+    assert "200" in paths["/v1/corrections"]["post"]["responses"]
+    assert client.get("/docs").status_code == 200
