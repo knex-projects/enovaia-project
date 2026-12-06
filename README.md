@@ -78,7 +78,7 @@ Os testes do banco rodam num esquema próprio, desfeito ao fim de cada teste, e 
 
 A API usa a base gravada pela carga e o LLM configurado no `.env`, que o Compose repassa ao contêiner. A documentação interativa fica em `http://localhost:8000/docs`, e a descrição OpenAPI em `/openapi.json`.
 
-A busca é montada a partir do banco na primeira indicação e remontada sempre que a versão da base muda, inclusive depois de uma correção. A API sobe mesmo com o banco vazio; sem a carga, só o `/health` responde.
+A busca é montada a partir do banco na primeira indicação e remontada sempre que a versão da base muda, inclusive depois de uma correção. A API sobe mesmo com o banco vazio e responde no `/health`; as indicações e as correções precisam da carga.
 
 **`POST /v1/indications`** recebe o dispositivo e, quando houver, o número do processo:
 
@@ -89,7 +89,7 @@ A busca é montada a partir do banco na primeira indicação e remontada sempre 
 - Busca os 5 precedentes na base ativa, fora do processo informado, chama o LLM e passa a resposta pela conferência.
 - Grava a sugestão no histórico, com os precedentes, as OBFs, o modelo, os tokens, o custo e o tempo.
 - Devolve o identificador da sugestão, as OBFs indicadas (código, descrição, justificativa, faixa, votos e trecho), as sugestões a conferir, a abstenção com o motivo, a versão da base e o modelo.
-- Dispositivo vazio recebe 422. Se o LLM não responde, a API devolve 503, e o fluxo manda a solicitação para análise humana. Nos dois casos, nada é gravado.
+- Dispositivo vazio recebe 422. Se o LLM falha por conexão, tempo esgotado, limite de uso ou erro do próprio serviço, ou devolve uma resposta fora do formato, a API devolve 503, e o fluxo manda a solicitação para análise humana. Nos dois casos, nada é gravado. Erro de configuração do LLM, como chave inválida, não vira 503: aparece como erro do servidor.
 
 **`POST /v1/corrections`** recebe a revisão de uma sugestão:
 
@@ -98,7 +98,7 @@ A busca é montada a partir do banco na primeira indicação e remontada sempre 
 ```
 
 - Com as mesmas OBFs indicadas, registra o aceite. Nenhum caso entra na base.
-- Com outras OBFs, grava a correção como caso novo, ligado à sugestão, numa versão nova da base. A indicação seguinte já pode usá-lo como precedente.
+- Com outras OBFs, grava a correção como caso novo, ligado à sugestão, numa versão nova da base. A indicação seguinte já pode usá-lo como precedente. Uma lista vazia grava o caso sem OBF, como os casos da planilha enviados para análise humana.
 - `lawsuit` informa o processo quando a sugestão foi pedida sem ele. `supersedes_case_id` confirma um conflito e precisa ser um dos casos do aviso.
 - Respostas de erro, sem gravar nada:
 
