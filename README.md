@@ -140,7 +140,8 @@ Os testes automáticos do comando usam uma planilha inventada, um LLM falso e o 
 
 - Uma branch por card, criada a partir da `develop`, com prefixo do tipo: `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.
 - Pull request sempre para a `develop`. A `main` só recebe as versões entregues.
-- Mensagens de commit no padrão Conventional Commits, em português: `tipo(escopo): descrição`.
+- Mensagens de commit no padrão Conventional Commits, em inglês e no imperativo: `feat(data): add spreadsheet reader for dev cases`.
+- Título do pull request no mesmo padrão, em inglês. A descrição do pull request é em português.
 - Código em inglês, seguindo as convenções do Python (PEP 8). Documentação em português.
 - Antes de abrir o pull request, rode as mesmas verificações do CI:
 
