@@ -1,27 +1,94 @@
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
 
 import psycopg
 
-from enovaia.data import Case, CatalogEntry
+from enovaia.data import Case, CatalogEntry, normalize_lawsuit
 from enovaia.ruling_hash import ruling_hash
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
+
+@dataclass(frozen=True)
+class Correction:
+    lawsuit: str
+    decision_type: str
+    ruling: str
+    obfs: frozenset[str]
+    author: str
+    supersedes_case_id: int | None = None
+
+
+class MissingLawsuitError(ValueError):
+    pass
+
+
+class BlockedLawsuitError(ValueError):
+    pass
+
+
+class UnknownObfError(ValueError):
+    pass
+
+
+class NothingToRevertError(LookupError):
+    pass
+
+
+class RulingConflictError(ValueError):
+    def __init__(self, cases: list[Case]) -> None:
+        case_ids = [case.case_id for case in cases]
+        super().__init__(f"the confirmation must name one of these conflicting cases: {case_ids}")
+        self.cases = cases
+
+
 INSERT_OBF = "INSERT INTO obf (code, description, guidance) VALUES (%s, %s, %s)"
 INSERT_OBF_RELATION = "INSERT INTO obf_relation (code_a, code_b, kind) VALUES (%s, %s, %s)"
 INSERT_CASE = """
-    INSERT INTO cases (external_id, lawsuit, decision_type, ruling, ruling_hash, source, author)
-    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    INSERT INTO cases (
+        external_id,
+        lawsuit,
+        decision_type,
+        ruling,
+        ruling_hash,
+        source,
+        author,
+        supersedes_case_id
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING id
 """
 INSERT_CASE_OBF = "INSERT INTO case_obf (case_id, obf_code) VALUES (%s, %s)"
 INSERT_VERSION = "INSERT INTO base_version (reason, author) VALUES (%s, %s) RETURNING id"
 INSERT_CHANGE = "INSERT INTO base_change (version_id, case_id, action) VALUES (%s, %s, %s)"
+SELECT_VERSION_TO_REVERT = """
+    SELECT max(id)
+    FROM base_version
+    WHERE reason NOT IN ('seed', 'revert')
+        AND NOT EXISTS (
+            SELECT 1
+            FROM base_version AS reverting
+            WHERE reverting.reverts_version_id = base_version.id
+        )
+"""
+INSERT_REVERT_VERSION = """
+    INSERT INTO base_version (reason, author, reverts_version_id)
+    VALUES ('revert', %s, %s)
+    RETURNING id
+"""
+INSERT_INVERSE_CHANGES = """
+    INSERT INTO base_change (version_id, case_id, action)
+    SELECT %s, case_id, CASE action WHEN 'add' THEN 'remove' ELSE 'add' END
+    FROM base_change
+    WHERE version_id = %s
+"""
 INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
-SELECT_ACTIVE_CASES = """
+SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
+SELECT_OBF_CODES = "SELECT code FROM obf"
+SELECT_ACTIVE_CASE_ROWS = """
     SELECT
         active_cases.id,
         active_cases.lawsuit,
@@ -30,8 +97,12 @@ SELECT_ACTIVE_CASES = """
         case_obf.obf_code
     FROM active_cases
     LEFT JOIN case_obf ON case_obf.case_id = active_cases.id
-    ORDER BY active_cases.id, case_obf.obf_code
 """
+ORDER_BY_CASE = "ORDER BY active_cases.id, case_obf.obf_code"
+SELECT_ACTIVE_CASES = f"{SELECT_ACTIVE_CASE_ROWS} {ORDER_BY_CASE}"
+SELECT_ACTIVE_CASES_BY_HASH = (
+    f"{SELECT_ACTIVE_CASE_ROWS} WHERE active_cases.ruling_hash = %s {ORDER_BY_CASE}"
+)
 
 
 def create_schema(connection: psycopg.Connection) -> None:
@@ -57,32 +128,48 @@ def save_catalog(
     _insert_many(connection, INSERT_OBF_RELATION, relations)
 
 
-def _insert_case(connection: psycopg.Connection, case: Case, source: str, author: str) -> int:
+def _insert_case(
+    connection: psycopg.Connection,
+    case: Case,
+    source: str,
+    author: str,
+    external_id: str | None = None,
+    supersedes_case_id: int | None = None,
+) -> int:
     row = connection.execute(
         INSERT_CASE,
         (
-            case.case_id,
+            external_id,
             case.lawsuit,
             case.decision_type,
             case.ruling,
             ruling_hash(case.ruling),
             source,
             author,
+            supersedes_case_id,
         ),
     ).fetchone()
     return row[0]
 
 
-def save_cases(
-    connection: psycopg.Connection, cases: Sequence[Case], source: str, author: str
-) -> list[int]:
-    case_ids = [_insert_case(connection, case, source, author) for case in cases]
+def _insert_case_obfs(
+    connection: psycopg.Connection, case_ids: Sequence[int], cases: Sequence[Case]
+) -> None:
     case_obfs = [
         (case_id, code)
         for case_id, case in zip(case_ids, cases, strict=True)
         for code in sorted(case.obfs)
     ]
     _insert_many(connection, INSERT_CASE_OBF, case_obfs)
+
+
+def save_cases(
+    connection: psycopg.Connection, cases: Sequence[Case], source: str, author: str
+) -> list[int]:
+    case_ids = [
+        _insert_case(connection, case, source, author, external_id=case.case_id) for case in cases
+    ]
+    _insert_case_obfs(connection, case_ids, cases)
     return case_ids
 
 
@@ -104,8 +191,7 @@ def save_blocked_lawsuits(connection: psycopg.Connection, lawsuits: Iterable[str
     _insert_many(connection, INSERT_BLOCKED_LAWSUIT, [(lawsuit,) for lawsuit in lawsuits])
 
 
-def load_active_cases(connection: psycopg.Connection) -> list[Case]:
-    rows = connection.execute(SELECT_ACTIVE_CASES).fetchall()
+def _cases_from_rows(rows: Sequence[tuple]) -> list[Case]:
     return [
         Case(
             case_id=str(case_id),
@@ -118,3 +204,74 @@ def load_active_cases(connection: psycopg.Connection) -> list[Case]:
             rows, key=itemgetter(0, 1, 2, 3)
         )
     ]
+
+
+def load_active_cases(connection: psycopg.Connection) -> list[Case]:
+    return _cases_from_rows(connection.execute(SELECT_ACTIVE_CASES).fetchall())
+
+
+def _conflicting_cases(connection: psycopg.Connection, correction: Correction) -> list[Case]:
+    rows = connection.execute(
+        SELECT_ACTIVE_CASES_BY_HASH, (ruling_hash(correction.ruling),)
+    ).fetchall()
+    return [case for case in _cases_from_rows(rows) if case.obfs != correction.obfs]
+
+
+def _refuse_missing_or_blocked_lawsuit(connection: psycopg.Connection, lawsuit: str) -> None:
+    if not lawsuit:
+        raise MissingLawsuitError("a correction needs the lawsuit number")
+    if connection.execute(SELECT_BLOCKED_LAWSUIT, (lawsuit,)).fetchone():
+        raise BlockedLawsuitError(f"lawsuit {lawsuit} is blocked")
+
+
+def _refuse_unknown_obfs(connection: psycopg.Connection, obfs: frozenset[str]) -> None:
+    known = {code for (code,) in connection.execute(SELECT_OBF_CODES).fetchall()}
+    unknown = sorted(obfs - known)
+    if unknown:
+        raise UnknownObfError(f"OBFs outside the catalog: {unknown}")
+
+
+def _refuse_unconfirmed_conflict(conflicts: list[Case], confirmation: int | None) -> None:
+    conflict_ids = {int(case.case_id) for case in conflicts}
+    if (conflicts or confirmation is not None) and confirmation not in conflict_ids:
+        raise RulingConflictError(conflicts)
+
+
+def save_correction(connection: psycopg.Connection, correction: Correction) -> Case:
+    case = Case(
+        case_id="",
+        lawsuit=normalize_lawsuit(correction.lawsuit),
+        decision_type=correction.decision_type,
+        ruling=correction.ruling,
+        obfs=correction.obfs,
+    )
+    with connection.transaction():
+        _refuse_missing_or_blocked_lawsuit(connection, case.lawsuit)
+        _refuse_unknown_obfs(connection, case.obfs)
+        conflicts = _conflicting_cases(connection, correction)
+        _refuse_unconfirmed_conflict(conflicts, correction.supersedes_case_id)
+        case_id = _insert_case(
+            connection,
+            case,
+            "correction",
+            correction.author,
+            supersedes_case_id=correction.supersedes_case_id,
+        )
+        _insert_case_obfs(connection, [case_id], [case])
+        save_version(
+            connection,
+            reason="correction",
+            author=correction.author,
+            added=[case_id],
+            removed=[int(conflict.case_id) for conflict in conflicts],
+        )
+    return replace(case, case_id=str(case_id))
+
+
+def revert_last_version(connection: psycopg.Connection, author: str) -> None:
+    with connection.transaction():
+        target_id = connection.execute(SELECT_VERSION_TO_REVERT).fetchone()[0]
+        if target_id is None:
+            raise NothingToRevertError("no version left to revert")
+        version_id = connection.execute(INSERT_REVERT_VERSION, (author, target_id)).fetchone()[0]
+        connection.execute(INSERT_INVERSE_CHANGES, (version_id, target_id))
