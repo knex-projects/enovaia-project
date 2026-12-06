@@ -420,3 +420,15 @@ def test_llm_configuration_error_is_not_reported_as_unavailable(client, base, ll
         client.post("/v1/indications", json={"ruling": RULING})
 
     assert suggestion_count(base) == 0
+
+
+def test_correction_without_obfs_is_saved_like_the_cases_sent_to_human_review(client, base):
+    suggestion_id = indicate(client)
+
+    response = correct(client, suggestion_id, [])
+
+    assert response.json()["outcome"] == "corrected"
+    obfs = base.execute(
+        "SELECT count(*) FROM case_obf WHERE case_id = %s", (response.json()["case_id"],)
+    ).fetchone()
+    assert obfs == (0,)
