@@ -88,6 +88,7 @@ INSERT_INVERSE_CHANGES = """
 INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
 SELECT_OBF_CODES = "SELECT code FROM obf"
+SELECT_OBF_CATALOG = "SELECT code, description, guidance FROM obf ORDER BY position"
 SELECT_ACTIVE_CASE_ROWS = """
     SELECT
         active_cases.id,
@@ -126,6 +127,11 @@ def save_catalog(
         (*exclusion, "exclusive") for exclusion in exclusions
     ]
     _insert_many(connection, INSERT_OBF_RELATION, relations)
+
+
+def load_obf_catalog(connection: psycopg.Connection) -> dict[str, CatalogEntry]:
+    rows = connection.execute(SELECT_OBF_CATALOG).fetchall()
+    return {code: CatalogEntry(code, description, guidance) for code, description, guidance in rows}
 
 
 def _insert_case(

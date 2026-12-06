@@ -14,6 +14,7 @@ from enovaia.database import (
     UnknownObfError,
     create_schema,
     load_active_cases,
+    load_obf_catalog,
     revert_last_version,
     save_blocked_lawsuits,
     save_cases,
@@ -79,6 +80,17 @@ def base(connection):
     create_schema(connection)
     save_catalog(connection, CATALOG, pairs=(), exclusions=())
     return connection
+
+
+def test_catalog_is_read_back_in_the_order_it_was_saved(connection):
+    create_schema(connection)
+    catalog = {
+        code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
+        for code in ("703", "208", "29")
+    }
+    save_catalog(connection, catalog, pairs=(), exclusions=())
+
+    assert list(load_obf_catalog(connection).items()) == list(catalog.items())
 
 
 def content(cases: list[Case]) -> list[tuple]:
