@@ -50,11 +50,11 @@ def _catalog_codes(answer: ModelAnswer, catalog: Mapping[str, CatalogEntry]) -> 
 
 def measure(
     cases: Sequence[Case],
+    search: PrecedentSearch,
     catalog: Mapping[str, CatalogEntry],
     llm: LlmClient,
     workers: int,
 ) -> list[CaseOutcome]:
-    search = PrecedentSearch(cases, catalog)
     instructions = build_instructions(catalog)
 
     def indicate(case: Case) -> CaseOutcome:
@@ -204,20 +204,20 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m enovaia.measure")
+def parse_arguments(argv: Sequence[str] | None, prog: str) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument("--workers", type=_positive_int, default=DEFAULT_WORKERS)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    arguments = _arguments(argv)
+    arguments = parse_arguments(argv, "python -m enovaia.measure")
     settings = get_settings()
     cases = load_dev_cases(settings.workbook_path, settings.split_path)
     catalog = load_catalog(settings.workbook_path)
     llm = LlmClient.from_settings(settings)
     measured_at = datetime.now(UTC)
-    outcomes = measure(cases, catalog, llm, arguments.workers)
+    outcomes = measure(cases, PrecedentSearch(cases, catalog), catalog, llm, arguments.workers)
     report = build_report(outcomes, llm.model, measured_at)
     report_path = write_report(report, RESULTS_DIR, measured_at)
     print(format_summary(report, report_path))

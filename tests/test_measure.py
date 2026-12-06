@@ -13,6 +13,7 @@ from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.generation.llm import GenerationError, LlmClient, Usage
 from enovaia.generation.prompt import NEW_RULING_HEADER
 from enovaia.measure import build_report, main, measure, write_report
+from enovaia.search.precedents import PrecedentSearch
 
 CATALOG = {
     code: CatalogEntry(code, f"Descrição da {code}", f"Orientação da {code}")
@@ -70,7 +71,8 @@ class FakeLlm:
 
 
 def run(llm: FakeLlm, cases: list[Case] = CASES, workers: int = 2) -> dict:
-    return build_report(measure(cases, CATALOG, llm, workers), llm.model, MEASURED_AT)
+    outcomes = measure(cases, PrecedentSearch(cases, CATALOG), CATALOG, llm, workers)
+    return build_report(outcomes, llm.model, MEASURED_AT)
 
 
 def test_final_answer_completes_pairs_and_the_model_answer_keeps_only_what_the_model_said() -> None:
