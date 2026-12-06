@@ -213,6 +213,27 @@ def test_confirmed_conflict_replaces_the_existing_case_in_the_same_version(seede
     assert supersedes == (existing_id,)
 
 
+def test_confirmation_without_a_conflict_is_refused_and_saves_nothing(seeded):
+    _, fine = load_active_cases(seeded)
+    before = saved_rows(seeded)
+
+    with pytest.raises(RulingConflictError) as warning:
+        save_correction(seeded, replace(CORRECTION, supersedes_case_id=int(fine.case_id)))
+
+    assert warning.value.cases == []
+    assert saved_rows(seeded) == before
+
+
+def test_confirmed_conflict_removes_every_active_case_with_the_old_label(seeded):
+    existing, fine = load_active_cases(seeded)
+    save_correction(seeded, replace(RECONNECTION_RELABELED, obfs=RECONNECTION.obfs))
+    confirmed = replace(RECONNECTION_RELABELED, supersedes_case_id=int(existing.case_id))
+
+    saved = save_correction(seeded, confirmed)
+
+    assert load_active_cases(seeded) == [fine, saved]
+
+
 def test_correction_with_the_text_and_the_obfs_of_an_active_case_is_saved_without_warning(
     seeded,
 ):

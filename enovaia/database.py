@@ -37,7 +37,7 @@ class NothingToRevertError(LookupError):
 class RulingConflictError(ValueError):
     def __init__(self, cases: list[Case]) -> None:
         case_ids = [case.case_id for case in cases]
-        super().__init__(f"active cases with the same ruling and other OBFs: {case_ids}")
+        super().__init__(f"confirm one of the active cases with the same ruling: {case_ids}")
         self.cases = cases
 
 
@@ -212,17 +212,20 @@ def _conflicting_cases(connection: psycopg.Connection, correction: Correction) -
     return [case for case in _cases_from_rows(rows) if case.obfs != correction.obfs]
 
 
-def _refuse_invalid_correction(
-    connection: psycopg.Connection, correction: Correction, lawsuit: str
-) -> None:
+def _refuse_missing_or_blocked_lawsuit(connection: psycopg.Connection, lawsuit: str) -> None:
     if not lawsuit:
         raise MissingLawsuitError("a correction needs the lawsuit number")
     if connection.execute(SELECT_BLOCKED_LAWSUIT, (lawsuit,)).fetchone():
         raise BlockedLawsuitError(f"lawsuit {lawsuit} is blocked")
+
+
+def _superseded_case_ids(connection: psycopg.Connection, correction: Correction) -> list[int]:
     conflicts = _conflicting_cases(connection, correction)
-    confirmed_ids = {int(case.case_id) for case in conflicts}
-    if conflicts and correction.supersedes_case_id not in confirmed_ids:
+    conflict_ids = [int(case.case_id) for case in conflicts]
+    confirmation = correction.supersedes_case_id
+    if (conflicts or confirmation is not None) and confirmation not in conflict_ids:
         raise RulingConflictError(conflicts)
+    return conflict_ids
 
 
 def save_correction(connection: psycopg.Connection, correction: Correction) -> Case:
@@ -233,9 +236,9 @@ def save_correction(connection: psycopg.Connection, correction: Correction) -> C
         ruling=correction.ruling,
         obfs=correction.obfs,
     )
-    superseded = [] if correction.supersedes_case_id is None else [correction.supersedes_case_id]
     with connection.transaction():
-        _refuse_invalid_correction(connection, correction, case.lawsuit)
+        _refuse_missing_or_blocked_lawsuit(connection, case.lawsuit)
+        superseded = _superseded_case_ids(connection, correction)
         case_id = _insert_case(
             connection,
             case,
