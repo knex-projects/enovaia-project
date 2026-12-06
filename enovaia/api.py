@@ -105,6 +105,10 @@ Llm = Annotated[LlmClient, Depends(get_llm)]
 Base = Annotated[ActiveBase, Depends(get_active_base)]
 
 
+def _refusal_status(error: Exception) -> int:
+    return next(code for kind, code in REFUSAL_STATUS.items() if isinstance(error, kind))
+
+
 def _conflicting(case: Case) -> dict:
     return {"case_id": int(case.case_id), "lawsuit": case.lawsuit, "obfs": sorted(case.obfs)}
 
@@ -176,7 +180,7 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
     except RulingConflictError as error:
         raise _conflict(error) from error
     except tuple(REFUSAL_STATUS) as error:
-        raise HTTPException(REFUSAL_STATUS[type(error)], str(error)) from error
+        raise HTTPException(_refusal_status(error), str(error)) from error
     if case is None:
         return CorrectionResponse(outcome="accepted", case_id=None)
     return CorrectionResponse(outcome="corrected", case_id=int(case.case_id))
