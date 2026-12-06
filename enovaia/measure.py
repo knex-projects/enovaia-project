@@ -23,6 +23,10 @@ DEFAULT_WORKERS = 8
 LABEL_WIDTH = 20
 COLUMN_WIDTH = 10
 MISSING = "-"
+ANSWER_COLUMNS: dict[str, Callable[[CaseOutcome], frozenset[str]]] = {
+    "model_answer": attrgetter("model_answer"),
+    "final_answer": attrgetter("final_answer"),
+}
 
 
 @dataclass(frozen=True)
@@ -76,10 +80,10 @@ def measure(
         return list(pool.map(indicate, cases))
 
 
-def _metrics(
+def case_results(
     outcomes: Sequence[CaseOutcome], answer_of: Callable[[CaseOutcome], frozenset[str]]
-) -> dict:
-    results = [
+) -> list[CaseResult]:
+    return [
         CaseResult(
             case_id=outcome.case.case_id,
             gold=outcome.case.obfs,
@@ -88,13 +92,12 @@ def _metrics(
         )
         for outcome in outcomes
     ]
-    return asdict(summarize(results))
 
 
 def build_metrics(outcomes: Sequence[CaseOutcome]) -> dict:
     return {
-        "model_answer": _metrics(outcomes, attrgetter("model_answer")),
-        "final_answer": _metrics(outcomes, attrgetter("final_answer")),
+        column: asdict(summarize(case_results(outcomes, answer_of)))
+        for column, answer_of in ANSWER_COLUMNS.items()
     }
 
 
@@ -118,8 +121,19 @@ def _total_usage(outcomes: Sequence[CaseOutcome], model: str) -> Usage:
     )
 
 
-def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datetime) -> dict:
+def build_usage(outcomes: Sequence[CaseOutcome], model: str) -> dict:
     usage = _total_usage(outcomes, model)
+    return {
+        "tokens": {
+            "input_tokens": usage.input_tokens,
+            "cached_input_tokens": usage.cached_input_tokens,
+            "output_tokens": usage.output_tokens,
+        },
+        "cost_dollars": cost_in_dollars(usage),
+    }
+
+
+def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datetime) -> dict:
     return {
         "date": measured_at.isoformat(timespec="seconds"),
         "model": model,
@@ -130,12 +144,7 @@ def build_report(outcomes: Sequence[CaseOutcome], model: str, measured_at: datet
             for outcome in outcomes
             if outcome.error is not None
         ],
-        "tokens": {
-            "input_tokens": usage.input_tokens,
-            "cached_input_tokens": usage.cached_input_tokens,
-            "output_tokens": usage.output_tokens,
-        },
-        "cost_dollars": cost_in_dollars(usage),
+        **build_usage(outcomes, model),
     }
 
 

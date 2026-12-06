@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from contextlib import nullcontext
@@ -11,7 +12,7 @@ from enovaia.database import create_schema, save_cases, save_catalog, save_versi
 from enovaia.final_evaluation import main
 from enovaia.generation.answer import ModelAnswer, ModelIndication
 from enovaia.generation.llm import GenerationError, LlmClient, Usage
-from enovaia.generation.prompt import NEW_RULING_HEADER
+from enovaia.generation.prompt import NEW_RULING_HEADER, build_instructions
 from enovaia.indication import PAIRS
 
 CATALOG = {
@@ -167,6 +168,36 @@ def test_use_records_the_d10_metrics_before_and_after_the_check(command):
     assert final["coverage"] == pytest.approx(1.0)
     assert final["f2_pairs"] == pytest.approx(1.0)
     assert final["less_frequent_found"] == final["less_frequent_gold"] == 2
+
+
+def test_use_records_model_prompt_base_version_cases_failures_tokens_and_cost(command, llm):
+    llm.answers = {"Religue": ["208"], "fixada": ["617"]}
+
+    main(["--workers", "2"])
+
+    [use] = recorded_uses()
+    assert use["model"] == "gpt-6-luna"
+    assert use["prompt_hash"] == hashlib.sha256(build_instructions(CATALOG).encode()).hexdigest()
+    assert use["base_version_id"] == 2
+    assert use["cases"] == 3
+    assert use["failures"] == 1
+    assert use["tokens"] == {"input_tokens": 2000, "cached_input_tokens": 800, "output_tokens": 400}
+    assert use["cost_dollars"] == pytest.approx((1200 * 0.10 + 800 * 0.01 + 400 * 0.50) / 1e6)
+
+
+def test_use_records_the_f2_pairs_interval_with_its_seed_and_the_same_seed_repeats_it(command, llm):
+    llm.answers = {"Religue": ["208"], "fixada": ["617"]}
+
+    main(["--workers", "2"])
+    main(["--workers", "2"])
+
+    first, second = recorded_uses()
+    assert first["seed"] == second["seed"]
+    assert first["resamples"] == second["resamples"] >= 1000
+    assert first["f2_pairs_interval_95"] == second["f2_pairs_interval_95"]
+    for column in ("model_answer", "final_answer"):
+        low, high = first["f2_pairs_interval_95"][column]
+        assert low < first["metrics"][column]["f2_pairs"] <= high
 
 
 def test_each_test_case_gets_five_precedents_from_the_active_base_and_none_from_the_spreadsheet(
