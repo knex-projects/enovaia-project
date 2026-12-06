@@ -9,6 +9,7 @@ from enovaia.database import (
     BlockedLawsuitError,
     Correction,
     MissingLawsuitError,
+    RulingConflictError,
     create_schema,
     load_active_cases,
     save_blocked_lawsuits,
@@ -33,6 +34,7 @@ CORRECTION = Correction(
     obfs=frozenset({"209"}),
     author="Ana",
 )
+RECONNECTION_RELABELED = replace(CORRECTION, ruling="RELIGUE  a energia.", obfs=frozenset({"208"}))
 
 TABLES = {
     "obf",
@@ -171,3 +173,58 @@ def test_correction_with_an_obf_outside_the_catalog_is_refused_and_saves_nothing
         save_correction(seeded, replace(CORRECTION, obfs=frozenset({"209", "999"})))
 
     assert saved_rows(seeded) == before
+
+
+def test_correction_with_the_text_of_an_active_case_and_other_obfs_warns_and_saves_nothing(
+    seeded,
+):
+    existing = load_active_cases(seeded)[0]
+    before = saved_rows(seeded)
+
+    with pytest.raises(RulingConflictError) as warning:
+        save_correction(seeded, RECONNECTION_RELABELED)
+
+    assert warning.value.cases == [existing]
+    assert saved_rows(seeded) == before
+
+
+def latest_changes(connection) -> list[tuple[int, str]]:
+    return connection.execute(
+        "SELECT case_id, action FROM base_change"
+        " WHERE version_id = (SELECT max(id) FROM base_version)"
+        " ORDER BY case_id"
+    ).fetchall()
+
+
+def test_confirmed_conflict_replaces_the_existing_case_in_the_same_version(seeded):
+    existing, fine = load_active_cases(seeded)
+    existing_id = int(existing.case_id)
+    confirmed = replace(RECONNECTION_RELABELED, supersedes_case_id=existing_id)
+
+    saved = save_correction(seeded, confirmed)
+
+    assert load_active_cases(seeded) == [fine, saved]
+    assert latest_changes(seeded) == [(existing_id, "remove"), (int(saved.case_id), "add")]
+    supersedes = seeded.execute(
+        "SELECT supersedes_case_id FROM cases WHERE id = %s", (int(saved.case_id),)
+    ).fetchone()
+    assert supersedes == (existing_id,)
+
+
+def test_correction_with_the_text_and_the_obfs_of_an_active_case_is_saved_without_warning(
+    seeded,
+):
+    same_label = replace(RECONNECTION_RELABELED, obfs=RECONNECTION.obfs)
+
+    saved = save_correction(seeded, same_label)
+
+    assert load_active_cases(seeded)[-1] == saved
+
+
+def test_case_that_left_the_search_does_not_trigger_the_warning(seeded):
+    existing, _ = load_active_cases(seeded)
+    save_version(seeded, reason="conflict", author="energisa", removed=[int(existing.case_id)])
+
+    saved = save_correction(seeded, RECONNECTION_RELABELED)
+
+    assert load_active_cases(seeded)[-1] == saved

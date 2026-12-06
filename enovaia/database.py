@@ -19,6 +19,7 @@ class Correction:
     ruling: str
     obfs: frozenset[str]
     author: str
+    supersedes_case_id: int | None = None
 
 
 class MissingLawsuitError(ValueError):
@@ -29,11 +30,27 @@ class BlockedLawsuitError(ValueError):
     pass
 
 
+class RulingConflictError(ValueError):
+    def __init__(self, cases: list[Case]) -> None:
+        case_ids = [case.case_id for case in cases]
+        super().__init__(f"active cases with the same ruling and other OBFs: {case_ids}")
+        self.cases = cases
+
+
 INSERT_OBF = "INSERT INTO obf (code, description, guidance) VALUES (%s, %s, %s)"
 INSERT_OBF_RELATION = "INSERT INTO obf_relation (code_a, code_b, kind) VALUES (%s, %s, %s)"
 INSERT_CASE = """
-    INSERT INTO cases (external_id, lawsuit, decision_type, ruling, ruling_hash, source, author)
-    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    INSERT INTO cases (
+        external_id,
+        lawsuit,
+        decision_type,
+        ruling,
+        ruling_hash,
+        source,
+        author,
+        supersedes_case_id
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING id
 """
 INSERT_CASE_OBF = "INSERT INTO case_obf (case_id, obf_code) VALUES (%s, %s)"
@@ -41,7 +58,7 @@ INSERT_VERSION = "INSERT INTO base_version (reason, author) VALUES (%s, %s) RETU
 INSERT_CHANGE = "INSERT INTO base_change (version_id, case_id, action) VALUES (%s, %s, %s)"
 INSERT_BLOCKED_LAWSUIT = "INSERT INTO blocked_lawsuit (lawsuit) VALUES (%s)"
 SELECT_BLOCKED_LAWSUIT = "SELECT lawsuit FROM blocked_lawsuit WHERE lawsuit = %s"
-SELECT_ACTIVE_CASES = """
+SELECT_ACTIVE_CASE_ROWS = """
     SELECT
         active_cases.id,
         active_cases.lawsuit,
@@ -50,8 +67,12 @@ SELECT_ACTIVE_CASES = """
         case_obf.obf_code
     FROM active_cases
     LEFT JOIN case_obf ON case_obf.case_id = active_cases.id
-    ORDER BY active_cases.id, case_obf.obf_code
 """
+ORDER_BY_CASE = "ORDER BY active_cases.id, case_obf.obf_code"
+SELECT_ACTIVE_CASES = f"{SELECT_ACTIVE_CASE_ROWS} {ORDER_BY_CASE}"
+SELECT_ACTIVE_CASES_BY_HASH = (
+    f"{SELECT_ACTIVE_CASE_ROWS} WHERE active_cases.ruling_hash = %s {ORDER_BY_CASE}"
+)
 
 
 def create_schema(connection: psycopg.Connection) -> None:
@@ -80,9 +101,10 @@ def save_catalog(
 def _insert_case(
     connection: psycopg.Connection,
     case: Case,
-    external_id: str | None,
     source: str,
     author: str,
+    external_id: str | None = None,
+    supersedes_case_id: int | None = None,
 ) -> int:
     row = connection.execute(
         INSERT_CASE,
@@ -94,6 +116,7 @@ def _insert_case(
             ruling_hash(case.ruling),
             source,
             author,
+            supersedes_case_id,
         ),
     ).fetchone()
     return row[0]
@@ -113,7 +136,9 @@ def _insert_case_obfs(
 def save_cases(
     connection: psycopg.Connection, cases: Sequence[Case], source: str, author: str
 ) -> list[int]:
-    case_ids = [_insert_case(connection, case, case.case_id, source, author) for case in cases]
+    case_ids = [
+        _insert_case(connection, case, source, author, external_id=case.case_id) for case in cases
+    ]
     _insert_case_obfs(connection, case_ids, cases)
     return case_ids
 
@@ -136,8 +161,7 @@ def save_blocked_lawsuits(connection: psycopg.Connection, lawsuits: Iterable[str
     _insert_many(connection, INSERT_BLOCKED_LAWSUIT, [(lawsuit,) for lawsuit in lawsuits])
 
 
-def load_active_cases(connection: psycopg.Connection) -> list[Case]:
-    rows = connection.execute(SELECT_ACTIVE_CASES).fetchall()
+def _cases_from_rows(rows: Sequence[tuple]) -> list[Case]:
     return [
         Case(
             case_id=str(case_id),
@@ -152,21 +176,54 @@ def load_active_cases(connection: psycopg.Connection) -> list[Case]:
     ]
 
 
-def save_correction(connection: psycopg.Connection, correction: Correction) -> Case:
-    lawsuit = normalize_lawsuit(correction.lawsuit)
+def load_active_cases(connection: psycopg.Connection) -> list[Case]:
+    return _cases_from_rows(connection.execute(SELECT_ACTIVE_CASES).fetchall())
+
+
+def _conflicting_cases(connection: psycopg.Connection, correction: Correction) -> list[Case]:
+    rows = connection.execute(
+        SELECT_ACTIVE_CASES_BY_HASH, (ruling_hash(correction.ruling),)
+    ).fetchall()
+    return [case for case in _cases_from_rows(rows) if case.obfs != correction.obfs]
+
+
+def _refuse_invalid_correction(
+    connection: psycopg.Connection, correction: Correction, lawsuit: str
+) -> None:
     if not lawsuit:
         raise MissingLawsuitError("a correction needs the lawsuit number")
     if connection.execute(SELECT_BLOCKED_LAWSUIT, (lawsuit,)).fetchone():
         raise BlockedLawsuitError(f"lawsuit {lawsuit} is blocked")
+    conflicts = _conflicting_cases(connection, correction)
+    confirmed_ids = {int(case.case_id) for case in conflicts}
+    if conflicts and correction.supersedes_case_id not in confirmed_ids:
+        raise RulingConflictError(conflicts)
+
+
+def save_correction(connection: psycopg.Connection, correction: Correction) -> Case:
     case = Case(
         case_id="",
-        lawsuit=lawsuit,
+        lawsuit=normalize_lawsuit(correction.lawsuit),
         decision_type=correction.decision_type,
         ruling=correction.ruling,
         obfs=correction.obfs,
     )
+    superseded = [] if correction.supersedes_case_id is None else [correction.supersedes_case_id]
     with connection.transaction():
-        case_id = _insert_case(connection, case, None, "correction", correction.author)
+        _refuse_invalid_correction(connection, correction, case.lawsuit)
+        case_id = _insert_case(
+            connection,
+            case,
+            "correction",
+            correction.author,
+            supersedes_case_id=correction.supersedes_case_id,
+        )
         _insert_case_obfs(connection, [case_id], [case])
-        save_version(connection, reason="correction", author=correction.author, added=[case_id])
+        save_version(
+            connection,
+            reason="correction",
+            author=correction.author,
+            added=[case_id],
+            removed=superseded,
+        )
     return replace(case, case_id=str(case_id))
