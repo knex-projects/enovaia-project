@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from openai import APIConnectionError, OpenAIError
 
 from enovaia.api import app, get_active_base, get_connection, get_llm
+from enovaia.config import Settings
 from enovaia.data import Case, CatalogEntry
 from enovaia.database import (
     create_schema,
@@ -210,14 +211,27 @@ def test_empty_ruling_is_refused_and_saves_nothing(client, base, llm, ruling):
     assert suggestion_count(base) == 0
 
 
-LLM_FAILURES = [
+LLM_ERRORS = [
     GenerationError("no structured answer (status incomplete)"),
     APIConnectionError(request=httpx2.Request("POST", "https://llm.test")),
+    OpenAIError("The api_key client option must be set"),
 ]
 
 
-@pytest.mark.parametrize("llm", [FakeLlm(failure) for failure in LLM_FAILURES])
+@pytest.mark.parametrize("llm", [FakeLlm(error) for error in LLM_ERRORS])
 def test_llm_failure_answers_503_and_saves_nothing(client, base, llm):
+    response = client.post("/v1/indications", json={"ruling": RULING})
+
+    assert response.status_code == 503
+    assert suggestion_count(base) == 0
+
+
+def test_llm_without_an_api_key_answers_503_and_saves_nothing(client, base, monkeypatch):
+    settings = Settings(database_url="postgresql://unused", llm_api_key=None)
+    monkeypatch.setattr("enovaia.api.get_settings", lambda: settings)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    del app.dependency_overrides[get_llm]
+
     response = client.post("/v1/indications", json={"ruling": RULING})
 
     assert response.status_code == 503
@@ -412,14 +426,6 @@ def test_both_endpoints_are_described_in_the_openapi_document():
     assert "200" in paths["/v1/indications"]["post"]["responses"]
     assert "200" in paths["/v1/corrections"]["post"]["responses"]
     assert client.get("/docs").status_code == 200
-
-
-@pytest.mark.parametrize("llm", [FakeLlm(OpenAIError("The api_key client option must be set"))])
-def test_llm_configuration_error_is_not_reported_as_unavailable(client, base, llm):
-    with pytest.raises(OpenAIError):
-        client.post("/v1/indications", json={"ruling": RULING})
-
-    assert suggestion_count(base) == 0
 
 
 def test_correction_without_obfs_is_saved_like_the_cases_sent_to_human_review(client, base):

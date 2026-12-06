@@ -89,7 +89,7 @@ A busca é montada a partir do banco na primeira indicação e remontada sempre 
 - Busca os 5 precedentes na base ativa, fora do processo informado, chama o LLM e passa a resposta pela conferência.
 - Grava a sugestão no histórico, com os precedentes, as OBFs, o modelo, os tokens, o custo e o tempo.
 - Devolve o identificador da sugestão, as OBFs indicadas (código, descrição, justificativa, faixa, votos e trecho), as sugestões a conferir, a abstenção com o motivo, a versão da base e o modelo.
-- Dispositivo vazio recebe 422. Se o LLM falha por conexão, tempo esgotado, limite de uso ou erro do próprio serviço, ou devolve uma resposta fora do formato, a API devolve 503, e o fluxo manda a solicitação para análise humana. Nos dois casos, nada é gravado. Erro de configuração do LLM, como chave inválida, não vira 503: aparece como erro do servidor.
+- Dispositivo vazio recebe 422. Se o LLM não responde, seja por conexão, tempo esgotado, limite de uso, erro do serviço, chave ausente ou inválida, ou por uma resposta fora do formato, a API devolve 503, e o fluxo manda a solicitação para análise humana. Nos dois casos, nada é gravado.
 
 **`POST /v1/corrections`** recebe a revisão de uma sugestão:
 
