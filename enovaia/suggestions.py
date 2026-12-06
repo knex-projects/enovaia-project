@@ -5,12 +5,17 @@ from dataclasses import dataclass, replace
 
 import psycopg
 
-from enovaia.data import CatalogEntry, normalize_lawsuit
+from enovaia.data import Case, CatalogEntry, normalize_lawsuit
 from enovaia.database import (
+    Correction,
     NewSuggestion,
+    SuggestionUnderReview,
     current_version_id,
     load_active_cases,
     load_obf_catalog,
+    lock_suggestion_for_review,
+    save_correction,
+    save_review,
     save_suggestion,
 )
 from enovaia.generation.llm import LlmClient, cost_in_dollars
@@ -19,6 +24,8 @@ from enovaia.indication import CheckedAnswer, check_answer
 from enovaia.search.precedents import PrecedentSearch
 
 MILLISECONDS_PER_SECOND = 1000
+ACCEPTED = "accepted"
+CORRECTED = "corrected"
 
 
 @dataclass(frozen=True)
@@ -28,6 +35,23 @@ class BaseSnapshot:
     search: PrecedentSearch
     instructions: str
     prompt_hash: str
+
+
+@dataclass(frozen=True)
+class Review:
+    suggestion_id: int
+    obfs: frozenset[str]
+    reviewer: str
+    lawsuit: str | None = None
+    supersedes_case_id: int | None = None
+
+
+class SuggestionNotFoundError(LookupError):
+    pass
+
+
+class SuggestionAlreadyReviewedError(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -100,3 +124,39 @@ def suggest(
         ),
     )
     return Suggested(suggestion_id, answer, base.version_id, llm.model)
+
+
+def _reviewable(
+    suggestion: SuggestionUnderReview | None, suggestion_id: int
+) -> SuggestionUnderReview:
+    if suggestion is None:
+        raise SuggestionNotFoundError(f"suggestion {suggestion_id} does not exist")
+    if suggestion.outcome is not None:
+        raise SuggestionAlreadyReviewedError(
+            f"suggestion {suggestion_id} was already reviewed: {suggestion.outcome}"
+        )
+    return suggestion
+
+
+def _correction(review: Review, suggestion: SuggestionUnderReview) -> Correction:
+    return Correction(
+        lawsuit=suggestion.lawsuit or review.lawsuit or "",
+        decision_type=None,
+        ruling=suggestion.ruling,
+        obfs=review.obfs,
+        author=review.reviewer,
+        supersedes_case_id=review.supersedes_case_id,
+        suggestion_id=review.suggestion_id,
+    )
+
+
+def review_suggestion(connection: psycopg.Connection, review: Review) -> Case | None:
+    with connection.transaction():
+        locked = lock_suggestion_for_review(connection, review.suggestion_id)
+        suggestion = _reviewable(locked, review.suggestion_id)
+        if review.obfs == suggestion.indicated_obfs:
+            save_review(connection, review.suggestion_id, ACCEPTED, review.reviewer)
+            return None
+        case = save_correction(connection, _correction(review, suggestion))
+        save_review(connection, review.suggestion_id, CORRECTED, review.reviewer)
+    return case

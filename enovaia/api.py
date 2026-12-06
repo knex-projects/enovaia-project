@@ -12,16 +12,20 @@ from enovaia.data import Case
 from enovaia.database import (
     BlockedLawsuitError,
     MissingLawsuitError,
-    Review,
     RulingConflictError,
-    SuggestionAlreadyReviewedError,
-    SuggestionNotFoundError,
     UnknownObfError,
-    review_suggestion,
 )
 from enovaia.generation.llm import GenerationError, LlmClient
 from enovaia.indication import Band, Indication, Suggestion
-from enovaia.suggestions import ActiveBase, Suggested, suggest
+from enovaia.suggestions import (
+    ActiveBase,
+    Review,
+    Suggested,
+    SuggestionAlreadyReviewedError,
+    SuggestionNotFoundError,
+    review_suggestion,
+    suggest,
+)
 
 app = FastAPI(title="enovaia")
 

@@ -53,20 +53,11 @@ class UnknownObfError(ValueError):
 
 
 @dataclass(frozen=True)
-class Review:
-    suggestion_id: int
-    obfs: frozenset[str]
-    reviewer: str
-    lawsuit: str | None = None
-    supersedes_case_id: int | None = None
-
-
-class SuggestionNotFoundError(LookupError):
-    pass
-
-
-class SuggestionAlreadyReviewedError(ValueError):
-    pass
+class SuggestionUnderReview:
+    ruling: str
+    lawsuit: str | None
+    outcome: str | None
+    indicated_obfs: frozenset[str]
 
 
 class NothingToRevertError(LookupError):
@@ -433,42 +424,19 @@ def _indicated_obfs(connection: psycopg.Connection, suggestion_id: int) -> froze
     return frozenset(code for (code,) in rows)
 
 
-def _record_review(connection: psycopg.Connection, review: Review, outcome: str) -> None:
-    connection.execute(UPDATE_SUGGESTION_REVIEW, (outcome, review.reviewer, review.suggestion_id))
-
-
-def _suggestion_to_review(
+def lock_suggestion_for_review(
     connection: psycopg.Connection, suggestion_id: int
-) -> tuple[str, str | None]:
+) -> SuggestionUnderReview | None:
     row = connection.execute(SELECT_SUGGESTION_TO_REVIEW, (suggestion_id,)).fetchone()
     if row is None:
-        raise SuggestionNotFoundError(f"suggestion {suggestion_id} does not exist")
+        return None
     ruling, lawsuit, outcome = row
-    if outcome is not None:
-        raise SuggestionAlreadyReviewedError(
-            f"suggestion {suggestion_id} was already reviewed: {outcome}"
-        )
-    return ruling, lawsuit
-
-
-def _correction(review: Review, ruling: str, lawsuit: str | None) -> Correction:
-    return Correction(
-        lawsuit=lawsuit or review.lawsuit or "",
-        decision_type=None,
-        ruling=ruling,
-        obfs=review.obfs,
-        author=review.reviewer,
-        supersedes_case_id=review.supersedes_case_id,
-        suggestion_id=review.suggestion_id,
+    return SuggestionUnderReview(
+        ruling, lawsuit, outcome, _indicated_obfs(connection, suggestion_id)
     )
 
 
-def review_suggestion(connection: psycopg.Connection, review: Review) -> Case | None:
-    with connection.transaction():
-        ruling, lawsuit = _suggestion_to_review(connection, review.suggestion_id)
-        if review.obfs == _indicated_obfs(connection, review.suggestion_id):
-            _record_review(connection, review, "accepted")
-            return None
-        case = save_correction(connection, _correction(review, ruling, lawsuit))
-        _record_review(connection, review, "corrected")
-    return case
+def save_review(
+    connection: psycopg.Connection, suggestion_id: int, outcome: str, reviewer: str
+) -> None:
+    connection.execute(UPDATE_SUGGESTION_REVIEW, (outcome, reviewer, suggestion_id))
