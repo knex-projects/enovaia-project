@@ -9,6 +9,7 @@ from enovaia.data import Case, CatalogEntry
 from enovaia.database import (
     create_schema,
     load_active_cases,
+    save_blocked_lawsuits,
     save_cases,
     save_catalog,
     save_version,
@@ -289,3 +290,51 @@ def test_next_indication_can_take_the_corrected_case_as_a_precedent(client, base
         "SELECT case_id FROM suggestion_precedent WHERE suggestion_id = %s", (next_id,)
     ).fetchall()
     assert (case_id,) in precedent_ids
+
+
+def test_correction_takes_the_lawsuit_from_the_request_when_the_suggestion_has_none(client, base):
+    suggestion_id = indicate(client, lawsuit=None)
+
+    case_id = correct(client, suggestion_id, ["208"], lawsuit="0000777-00.2025").json()["case_id"]
+
+    lawsuit = base.execute("SELECT lawsuit FROM cases WHERE id = %s", (case_id,)).fetchone()
+    assert lawsuit == ("0000777002025",)
+
+
+def assert_refused(response, connection, suggestion_id: int, before: tuple[int, int]) -> None:
+    assert response.status_code == 422
+    assert review_of(connection, suggestion_id) == (None, None, False)
+    assert counts(connection) == before
+
+
+def test_correction_without_any_lawsuit_is_refused_and_saves_nothing(client, base):
+    suggestion_id = indicate(client, lawsuit=None)
+    before = counts(base)
+
+    assert_refused(correct(client, suggestion_id, ["208"]), base, suggestion_id, before)
+
+
+def test_correction_from_a_blocked_lawsuit_is_refused_and_saves_nothing(client, base):
+    suggestion_id = indicate(client)
+    save_blocked_lawsuits(base, ["999"])
+    before = counts(base)
+
+    assert_refused(correct(client, suggestion_id, ["208"]), base, suggestion_id, before)
+
+
+def test_correction_with_an_obf_outside_the_catalog_is_refused_and_saves_nothing(client, base):
+    suggestion_id = indicate(client)
+    before = counts(base)
+
+    response = correct(client, suggestion_id, ["208", "999"])
+
+    assert_refused(response, base, suggestion_id, before)
+
+
+def test_correction_without_a_reviewer_name_is_refused_and_saves_nothing(client, base):
+    suggestion_id = indicate(client)
+    before = counts(base)
+
+    response = correct(client, suggestion_id, ["208"], reviewer="  ")
+
+    assert_refused(response, base, suggestion_id, before)

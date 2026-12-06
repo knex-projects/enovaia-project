@@ -57,6 +57,7 @@ class Review:
     suggestion_id: int
     obfs: frozenset[str]
     reviewer: str
+    lawsuit: str | None = None
 
 
 class NothingToRevertError(LookupError):
@@ -430,7 +431,7 @@ def _correction(connection: psycopg.Connection, review: Review) -> Correction:
         SELECT_SUGGESTION_TO_REVIEW, (review.suggestion_id,)
     ).fetchone()
     return Correction(
-        lawsuit=lawsuit,
+        lawsuit=lawsuit or review.lawsuit or "",
         decision_type=None,
         ruling=ruling,
         obfs=review.obfs,

@@ -8,13 +8,24 @@ from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
 from enovaia.config import get_settings
-from enovaia.database import Review, review_suggestion
+from enovaia.database import (
+    BlockedLawsuitError,
+    MissingLawsuitError,
+    Review,
+    UnknownObfError,
+    review_suggestion,
+)
 from enovaia.generation.llm import GenerationError, LlmClient
 from enovaia.indication import Band, Indication, Suggestion
 from enovaia.suggestions import ActiveBase, Suggested, suggest
 
 app = FastAPI(title="enovaia")
 
+REFUSAL_STATUS = {
+    MissingLawsuitError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    BlockedLawsuitError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    UnknownObfError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+}
 LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -54,6 +65,7 @@ class CorrectionRequest(BaseModel):
     suggestion_id: int
     obfs: list[str]
     reviewer: NonBlankText
+    lawsuit: str | None = None
 
 
 class CorrectionResponse(BaseModel):
@@ -132,8 +144,12 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
         suggestion_id=request.suggestion_id,
         obfs=frozenset(request.obfs),
         reviewer=request.reviewer,
+        lawsuit=request.lawsuit,
     )
-    case = review_suggestion(connection, review)
+    try:
+        case = review_suggestion(connection, review)
+    except tuple(REFUSAL_STATUS) as error:
+        raise HTTPException(REFUSAL_STATUS[type(error)], str(error)) from error
     if case is None:
         return CorrectionResponse(outcome="accepted", case_id=None)
     return CorrectionResponse(outcome="corrected", case_id=int(case.case_id))
