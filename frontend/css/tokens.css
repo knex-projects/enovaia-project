@@ -1,0 +1,114 @@
+@font-face {
+  font-family: "DM Sans";
+  src: url("../assets/fonts/dm-sans-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.theme-light {
+  color-scheme: light;
+  --background: #FAFAFA;
+  --dots: #CFCFD6;
+  --shell: #F1F1F3;
+  --shell-line: #E4E4E7;
+  --card: #FFFFFF;
+  --line: #E7E7EA;
+  --ink: #18181B;
+  --ink-soft: #3F3F46;
+  --muted: #52525B;
+  --button: #FFFFFF;
+  --button-line: #E4E4E7;
+  --field: #F4F4F5;
+  --dot-off: #D4D4D8;
+  --dashed: #C4C4CC;
+  --shadow: rgba(24, 24, 27, 0.07);
+  --veil: rgba(24, 24, 27, 0.42);
+  --accent: #F05C00;
+  --band-low: #FFAE57;
+  --band-medium: #F47B1A;
+  --band-high: #B8480A;
+  --highlight: rgba(255, 170, 50, 0.26);
+  --highlight-strong: rgba(255, 150, 40, 0.5);
+}
+
+.theme-dark {
+  color-scheme: dark;
+  --background: #0E0E10;
+  --dots: #2C2C33;
+  --shell: #17171A;
+  --shell-line: #26262B;
+  --card: #1E1E22;
+  --line: #2C2C32;
+  --ink: #FAFAFA;
+  --ink-soft: #E4E4E7;
+  --muted: #A1A1AA;
+  --button: #26262B;
+  --button-line: #34343B;
+  --field: #26262B;
+  --dot-off: #3F3F46;
+  --dashed: #3F3F46;
+  --shadow: rgba(0, 0, 0, 0.45);
+  --veil: rgba(0, 0, 0, 0.64);
+  --accent: #FF7A1A;
+  --band-low: #FFC37A;
+  --band-medium: #FF8A2B;
+  --band-high: #D4580F;
+  --highlight: rgba(255, 150, 40, 0.2);
+  --highlight-strong: rgba(255, 150, 40, 0.4);
+}
+
+:root {
+  --send: #F05C00;
+  --save: #FF6600;
+  --on-orange: #FFFFFF;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--ink);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: -0.07em;
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
