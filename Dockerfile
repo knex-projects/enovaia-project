@@ -12,6 +12,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 COPY enovaia ./enovaia
+COPY frontend ./frontend
 
 EXPOSE 8000
 
