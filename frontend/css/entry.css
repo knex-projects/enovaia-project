@@ -1,0 +1,136 @@
+#entry {
+  gap: 28px;
+  padding: 0 24px 64px;
+}
+
+#entry .watt {
+  width: 148px;
+  height: 148px;
+  margin-bottom: -26px;
+}
+
+.entry-title {
+  text-align: center;
+  font-weight: 600;
+  font-size: 44px;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.entry-form {
+  width: 100%;
+  max-width: 760px;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 32px;
+  background: var(--shell);
+  box-shadow: inset 0 0 0 1px var(--shell-line);
+}
+
+.entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 8px 10px 16px;
+}
+
+.entry-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.entry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 14px 14px 22px;
+  background: var(--card);
+  border-radius: 24px;
+  box-shadow: 0 0 0 1px var(--shell-line), 0 12px 32px var(--shadow);
+}
+
+#ruling {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 148px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: transparent;
+}
+
+.entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.lawsuit-field {
+  flex: 0 1 330px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--button);
+  box-shadow: 0 0 0 1px var(--muted);
+  color: var(--muted);
+}
+
+#lawsuit {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: transparent;
+}
+
+.lawsuit-field:focus-within,
+.entry-card:has(#ruling:focus-visible) {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: var(--send);
+  color: var(--on-orange);
+  cursor: pointer;
+}
+
+.entry-message {
+  min-height: 21px;
+  padding: 8px 16px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.entry-message:empty {
+  display: none;
+}
