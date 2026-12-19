@@ -14,9 +14,10 @@ from enovaia.database import (
     MissingLawsuitError,
     RulingConflictError,
     UnknownObfError,
+    load_obf_catalog,
 )
 from enovaia.generation.llm import GenerationError, LlmClient
-from enovaia.indication import Band, Indication, Suggestion
+from enovaia.indication import Band, Indication, Suggestion, partner_in_catalog
 from enovaia.suggestions import (
     ActiveBase,
     Outcome,
@@ -55,6 +56,7 @@ class IndicatedObf(BaseModel):
     band: Band
     votes: int
     excerpt: str | None
+    completed_pair: bool
 
 
 class ObfToCheck(BaseModel):
@@ -71,6 +73,12 @@ class IndicationResponse(BaseModel):
     abstention_reason: str | None
     base_version_id: int
     model: str
+
+
+class CatalogObf(BaseModel):
+    code: str
+    description: str
+    partner: str | None
 
 
 class CorrectionRequest(BaseModel):
@@ -141,6 +149,7 @@ def _indicated(indication: Indication) -> IndicatedObf:
         band=indication.band,
         votes=indication.votes,
         excerpt=indication.excerpt,
+        completed_pair=indication.completed_pair,
     )
 
 
@@ -165,6 +174,19 @@ def _indication_response(suggested: Suggested) -> IndicationResponse:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/v1/obfs")
+def list_obfs(connection: Connection) -> list[CatalogObf]:
+    catalog = load_obf_catalog(connection)
+    return [
+        CatalogObf(
+            code=entry.code,
+            description=entry.description,
+            partner=partner_in_catalog(entry.code, catalog),
+        )
+        for entry in catalog.values()
+    ]
 
 
 @app.post("/v1/indications")

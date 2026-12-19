@@ -109,6 +109,7 @@ def test_indication_returns_the_checked_obfs_with_band_votes_and_suggestions_to_
         "band": "medium",
         "votes": 3,
         "excerpt": "Religue a energia",
+        "completed_pair": False,
     }
     assert indications["209"]["band"] == "low"
     assert body["suggestions_to_check"] == [
@@ -119,6 +120,13 @@ def test_indication_returns_the_checked_obfs_with_band_votes_and_suggestions_to_
     assert body["base_version_id"] == 1
     assert body["model"] == "gpt-6-luna"
     assert isinstance(body["suggestion_id"], int)
+
+
+def test_indication_marks_the_obf_added_to_complete_a_pair(client):
+    response = client.post("/v1/indications", json={"ruling": RULING, "lawsuit": "999"})
+
+    completed = {item["code"]: item["completed_pair"] for item in response.json()["indications"]}
+    assert completed == {"208": False, "209": True}
 
 
 def indicate(client: TestClient, ruling: str = RULING, lawsuit: str | None = "999") -> int:
@@ -438,3 +446,48 @@ def test_correction_without_obfs_is_saved_like_the_cases_sent_to_human_review(cl
         "SELECT count(*) FROM case_obf WHERE case_id = %s", (response.json()["case_id"],)
     ).fetchone()
     assert obfs == (0,)
+
+
+def test_catalog_lists_the_obfs_in_load_order_with_code_and_description(client):
+    response = client.get("/v1/obfs")
+
+    assert response.status_code == 200
+    listed = [(item["code"], item["description"]) for item in response.json()]
+    assert listed == [(code, entry.description) for code, entry in CATALOG.items()]
+
+
+def test_catalog_points_each_code_of_a_pair_to_its_partner(client):
+    partners = {item["code"]: item["partner"] for item in client.get("/v1/obfs").json()}
+
+    assert partners["208"] == "209"
+    assert partners["209"] == "208"
+    assert partners["692"] is None
+
+
+def test_catalog_leaves_the_partner_empty_when_it_is_outside_the_catalog(client):
+    partners = {item["code"]: item["partner"] for item in client.get("/v1/obfs").json()}
+
+    assert "618" not in CATALOG
+    assert partners["617"] is None
+
+
+@pytest.fixture
+def client_without_catalog(connection) -> Iterator[TestClient]:
+    create_schema(connection)
+    app.dependency_overrides = {get_connection: lambda: connection}
+    yield TestClient(app)
+    app.dependency_overrides = {}
+
+
+def test_catalog_is_an_empty_list_when_no_obf_was_loaded(client_without_catalog):
+    response = client_without_catalog.get("/v1/obfs")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_catalog_endpoint_is_described_in_the_openapi_document():
+    paths = TestClient(app).get("/openapi.json").json()["paths"]
+
+    listed = paths["/v1/obfs"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert listed["items"]["$ref"].endswith("/CatalogObf")
