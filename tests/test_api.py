@@ -109,6 +109,7 @@ def test_indication_returns_the_checked_obfs_with_band_votes_and_suggestions_to_
         "band": "medium",
         "votes": 3,
         "excerpt": "Religue a energia",
+        "completed_pair": False,
     }
     assert indications["209"]["band"] == "low"
     assert body["suggestions_to_check"] == [
@@ -119,6 +120,13 @@ def test_indication_returns_the_checked_obfs_with_band_votes_and_suggestions_to_
     assert body["base_version_id"] == 1
     assert body["model"] == "gpt-6-luna"
     assert isinstance(body["suggestion_id"], int)
+
+
+def test_indication_marks_the_obf_added_to_complete_a_pair(client):
+    response = client.post("/v1/indications", json={"ruling": RULING, "lawsuit": "999"})
+
+    completed = {item["code"]: item["completed_pair"] for item in response.json()["indications"]}
+    assert completed == {"208": False, "209": True}
 
 
 def indicate(client: TestClient, ruling: str = RULING, lawsuit: str | None = "999") -> int:

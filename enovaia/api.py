@@ -56,6 +56,7 @@ class IndicatedObf(BaseModel):
     band: Band
     votes: int
     excerpt: str | None
+    completed_pair: bool
 
 
 class ObfToCheck(BaseModel):
@@ -148,6 +149,7 @@ def _indicated(indication: Indication) -> IndicatedObf:
         band=indication.band,
         votes=indication.votes,
         excerpt=indication.excerpt,
+        completed_pair=indication.completed_pair,
     )
 
 
