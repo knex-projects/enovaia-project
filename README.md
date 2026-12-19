@@ -1,5 +1,5 @@
 <div align="center">
-  <img src=".github/assets/enova-ai-logo.png" alt="Mascote do Enova AI" width="160">
+  <img src=".github/assets/watt.webp" alt="Watt, o mascote do Enova AI, com a mão no queixo" width="160">
   <h1>Enova AI</h1>
   <p>Indicação das Obrigações de Fazer de cada decisão judicial recebida pela Energisa.</p>
   <a href="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml"><img src="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml/badge.svg?branch=develop" alt="Quality gates"></a>
@@ -193,6 +193,15 @@ uv run python -m enovaia.seed
 - A tela abre em `http://localhost:8000`. A documentação da API continua em `http://localhost:8000/docs`.
 
 Sem resposta do modelo em 60 segundos, a tela avisa que não há sugestão automática e o caso segue para análise humana. O navegador guarda só o tema e o último nome digitado; o texto do dispositivo não é guardado.
+
+## Watt
+
+O Watt é o mascote do Enova AI. O nome vem da unidade de potência elétrica, e ele não tira o capacete. É ele quem acompanha o analista na tela, do dispositivo colado até a análise salva.
+
+- **É curioso.** Enquanto procura os casos parecidos, pega a lupa.
+- **Pensa antes de responder.** Se a resposta demora, leva a mão ao queixo e avisa que está demorando mais que o normal.
+- **Não finge que sabe.** Se a IA sai do ar, leva um choque e diz na hora que não tem sugestão. O caso segue para análise humana.
+- **Deixa a decisão com o analista.** Mostra de onde tirou cada OBF e quanta confiança tem nela. Quem confere, corrige e salva é o analista.
 
 ## Contribuidores
 
