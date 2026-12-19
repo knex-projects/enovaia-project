@@ -2,6 +2,7 @@
   <img src=".github/assets/watt.webp" alt="Watt, o mascote do Enova AI, com a mão no queixo" width="160">
   <h1>Enova AI</h1>
   <p>Indicação das Obrigações de Fazer de cada decisão judicial recebida pela Energisa.</p>
+  <p><a href="https://enovaia.fly.dev"><b>Abrir a demonstração</b></a></p>
   <a href="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml"><img src="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml/badge.svg?branch=develop" alt="Quality gates"></a>
 </div>
 
@@ -180,7 +181,9 @@ A planilha da Energisa tem 500 dispositivos, e só 250 estão rotulados. Em prod
 
 O analista usa o Enova AI por uma tela servida pela própria API. Ele cola o dispositivo, informa o número do processo, confere as OBFs indicadas, corrige o que for preciso e salva com o próprio nome. A tela faz uma análise por vez e foi desenhada para computador.
 
-Para abrir pelo Docker Compose:
+A demonstração está no ar em [enovaia.fly.dev](https://enovaia.fly.dev). O primeiro acesso depois de um tempo parado espera a máquina subir.
+
+Para abrir na própria máquina, pelo Docker Compose:
 
 ```bash
 cp .env.example .env
