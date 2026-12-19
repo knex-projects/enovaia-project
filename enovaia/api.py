@@ -1,9 +1,11 @@
 from collections.abc import Iterator
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
@@ -40,6 +42,7 @@ REFUSAL_STATUS = {
 }
 LLM_FAILURES = (GenerationError, OpenAIError)
 LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -218,3 +221,6 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
     if case is None:
         return CorrectionResponse(outcome=Outcome.ACCEPTED, case_id=None)
     return CorrectionResponse(outcome=Outcome.CORRECTED, case_id=int(case.case_id))
+
+
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

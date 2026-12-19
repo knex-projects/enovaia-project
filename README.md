@@ -176,6 +176,24 @@ Numa simulação em que os casos entram na base um a um, o que decide é quantos
 
 A planilha da Energisa tem 500 dispositivos, e só 250 estão rotulados. Em produção, cada correção do analista entra na base.
 
+## Interface
+
+O analista usa o Enova AI por uma tela servida pela própria API. Ele cola o dispositivo, informa o número do processo, confere as OBFs indicadas, corrige o que for preciso e salva com o próprio nome. A tela faz uma análise por vez e foi desenhada para computador.
+
+Para abrir pelo Docker Compose:
+
+```bash
+cp .env.example .env
+docker compose up -d --build --wait
+uv run python -m enovaia.seed
+```
+
+- No `.env`, preencher `LLM_API_KEY` antes de subir.
+- A carga (`enovaia.seed`) roda uma vez, com a planilha da Energisa na pasta `data/`. Sem ela a API não tem precedentes.
+- A tela abre em `http://localhost:8000`. A documentação da API continua em `http://localhost:8000/docs`.
+
+Sem resposta do modelo em 60 segundos, a tela avisa que não há sugestão automática e o caso segue para análise humana. O navegador guarda só o tema e o último nome digitado; o texto do dispositivo não é guardado.
+
 ## Contribuidores
 
 <table align="center">

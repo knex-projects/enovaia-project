@@ -491,3 +491,17 @@ def test_catalog_endpoint_is_described_in_the_openapi_document():
 
     listed = paths["/v1/obfs"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     assert listed["items"]["$ref"].endswith("/CatalogObf")
+
+
+def test_root_serves_the_interface_page():
+    response = TestClient(app).get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "<title>Enova AI</title>" in response.text
+
+
+def test_api_routes_keep_answering_beside_the_interface(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/v1/obfs").status_code == 200
+    assert client.get("/docs").status_code == 200
