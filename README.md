@@ -1,7 +1,8 @@
 <div align="center">
-  <img src=".github/assets/enova-ai-logo.png" alt="Mascote do Enova AI" width="160">
+  <img src=".github/assets/watt.webp" alt="Watt, o mascote do Enova AI, com a mão no queixo" width="160">
   <h1>Enova AI</h1>
   <p>Indicação das Obrigações de Fazer de cada decisão judicial recebida pela Energisa.</p>
+  <p><a href="https://enovaia.fly.dev"><b>Abrir a demonstração</b></a></p>
   <a href="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml"><img src="https://github.com/knex-projects/enovaia-project/actions/workflows/quality.yml/badge.svg?branch=develop" alt="Quality gates"></a>
 </div>
 
@@ -175,6 +176,35 @@ O F2 por pares sobe rápido até cerca de 100 casos. De 100 para 175, a diferen�
 Numa simulação em que os casos entram na base um a um, o que decide é quantos exemplos da OBF já estão lá. Na busca da solução, uma OBF com 1 exemplo aparece nos precedentes em 78% das vezes; com 2 ou 3, em 90%; com 10 a 19, em 98%.
 
 A planilha da Energisa tem 500 dispositivos, e só 250 estão rotulados. Em produção, cada correção do analista entra na base.
+
+## Interface
+
+O analista usa o Enova AI por uma tela servida pela própria API. Ele cola o dispositivo, informa o número do processo, confere as OBFs indicadas, corrige o que for preciso e salva com o próprio nome. A tela faz uma análise por vez e foi desenhada para computador.
+
+A demonstração está no ar em [enovaia.fly.dev](https://enovaia.fly.dev). O primeiro acesso depois de um tempo parado espera a máquina subir.
+
+Para abrir na própria máquina, pelo Docker Compose:
+
+```bash
+cp .env.example .env
+docker compose up -d --build --wait
+uv run python -m enovaia.seed
+```
+
+- No `.env`, preencher `LLM_API_KEY` antes de subir.
+- A carga (`enovaia.seed`) roda uma vez, com a planilha da Energisa na pasta `data/`. Sem ela a API não tem precedentes.
+- A tela abre em `http://localhost:8000`. A documentação da API continua em `http://localhost:8000/docs`.
+
+Sem resposta do modelo em 60 segundos, a tela avisa que não há sugestão automática e o caso segue para análise humana. O navegador guarda só o tema e o último nome digitado; o texto do dispositivo não é guardado.
+
+## Watt
+
+O Watt é o mascote do Enova AI. O nome vem da unidade de potência elétrica, e ele não tira o capacete. É ele quem acompanha o analista na tela, do dispositivo colado até a análise salva.
+
+- **É curioso.** Enquanto procura os casos parecidos, pega a lupa.
+- **Pensa antes de responder.** Se a resposta demora, leva a mão ao queixo e avisa que está demorando mais que o normal.
+- **Não finge que sabe.** Se a IA sai do ar, leva um choque e diz na hora que não tem sugestão. O caso segue para análise humana.
+- **Deixa a decisão com o analista.** Mostra de onde tirou cada OBF e quanta confiança tem nela. Quem confere, corrige e salva é o analista.
 
 ## Contribuidores
 

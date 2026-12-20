@@ -1,6 +1,6 @@
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -107,6 +107,11 @@ def _completed_partner(
     )
 
 
+def partner_in_catalog(code: str, catalog: Collection[str]) -> str | None:
+    partner = PARTNERS.get(code)
+    return partner if partner in catalog else None
+
+
 def _with_pairs(
     indications: Mapping[str, Indication],
     catalog: Mapping[str, CatalogEntry],
@@ -115,8 +120,8 @@ def _with_pairs(
     completed = []
     for indication in indications.values():
         completed.append(indication)
-        partner = PARTNERS.get(indication.code)
-        if partner and partner not in indications and partner in catalog:
+        partner = partner_in_catalog(indication.code, catalog)
+        if partner and partner not in indications:
             completed.append(_completed_partner(indication, catalog[partner], votes))
     return completed
 

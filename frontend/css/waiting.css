@@ -1,0 +1,72 @@
+#waiting,
+#unavailable {
+  gap: 20px;
+  padding: 0 24px 80px;
+}
+
+#waiting .watt,
+#unavailable .watt {
+  width: 200px;
+  height: 200px;
+  margin-bottom: -20px;
+}
+
+#waiting[data-stage="normal"] [data-pose="pensando"],
+#waiting[data-stage="long"] [data-pose="procurando"] {
+  display: none;
+}
+
+.waiting-title {
+  text-align: center;
+  font-weight: 600;
+  font-size: 32px;
+  line-height: 1.2;
+  outline: 0;
+}
+
+.waiting-phrase {
+  min-height: 28px;
+  margin-top: -8px;
+  text-align: center;
+}
+
+.waiting-phrase p,
+.unavailable-text {
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.unavailable-text {
+  margin-top: -8px;
+  text-align: center;
+}
+
+.unavailable-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.unavailable-actions .primary {
+  background: var(--send);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .waiting-phrase p {
+    animation: appear 0.45s ease both;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

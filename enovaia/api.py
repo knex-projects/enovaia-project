@@ -1,9 +1,11 @@
 from collections.abc import Iterator
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from pydantic import BaseModel, StringConstraints
 
@@ -14,9 +16,10 @@ from enovaia.database import (
     MissingLawsuitError,
     RulingConflictError,
     UnknownObfError,
+    load_obf_catalog,
 )
 from enovaia.generation.llm import GenerationError, LlmClient
-from enovaia.indication import Band, Indication, Suggestion
+from enovaia.indication import Band, Indication, Suggestion, partner_in_catalog
 from enovaia.suggestions import (
     ActiveBase,
     Outcome,
@@ -39,6 +42,7 @@ REFUSAL_STATUS = {
 }
 LLM_FAILURES = (GenerationError, OpenAIError)
 LLM_UNAVAILABLE = "the LLM did not answer; send the request to human review"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -55,6 +59,7 @@ class IndicatedObf(BaseModel):
     band: Band
     votes: int
     excerpt: str | None
+    completed_pair: bool
 
 
 class ObfToCheck(BaseModel):
@@ -71,6 +76,12 @@ class IndicationResponse(BaseModel):
     abstention_reason: str | None
     base_version_id: int
     model: str
+
+
+class CatalogObf(BaseModel):
+    code: str
+    description: str
+    partner: str | None
 
 
 class CorrectionRequest(BaseModel):
@@ -141,6 +152,7 @@ def _indicated(indication: Indication) -> IndicatedObf:
         band=indication.band,
         votes=indication.votes,
         excerpt=indication.excerpt,
+        completed_pair=indication.completed_pair,
     )
 
 
@@ -165,6 +177,19 @@ def _indication_response(suggested: Suggested) -> IndicationResponse:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/v1/obfs")
+def list_obfs(connection: Connection) -> list[CatalogObf]:
+    catalog = load_obf_catalog(connection)
+    return [
+        CatalogObf(
+            code=entry.code,
+            description=entry.description,
+            partner=partner_in_catalog(entry.code, catalog),
+        )
+        for entry in catalog.values()
+    ]
 
 
 @app.post("/v1/indications")
@@ -196,3 +221,6 @@ def create_correction(request: CorrectionRequest, connection: Connection) -> Cor
     if case is None:
         return CorrectionResponse(outcome=Outcome.ACCEPTED, case_id=None)
     return CorrectionResponse(outcome=Outcome.CORRECTED, case_id=int(case.case_id))
+
+
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
